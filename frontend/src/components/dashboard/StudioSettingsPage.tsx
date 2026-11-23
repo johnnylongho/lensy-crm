@@ -43,12 +43,45 @@ import {
   testTelegramConnection,
   TelegramConfig,
 } from '../../lib/telegramNotifier';
+import {
+  compressImageFile,
+  safeSetLocalStorage,
+  safeGetLocalStorage,
+  safeRemoveLocalStorage,
+} from '../../lib/storageHelper';
 
 export const StudioSettingsPage: React.FC = () => {
   const { user } = useAuth();
   const { refreshWorkspace } = useWorkspace();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+
+  // Tự động dọn dẹp các cache ảnh quá khổ từ các lần chạy trước bị tràn quota
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (
+          k &&
+          (k.startsWith('lensy_studio_cover_') ||
+            k.startsWith('lensy_current_studio_cover') ||
+            k.startsWith('lensy_studio_meta_'))
+        ) {
+          const val = localStorage.getItem(k);
+          if (val && val.length > 300 * 1024) {
+            keysToRemove.push(k);
+          }
+        }
+      }
+      keysToRemove.forEach((k) => {
+        try {
+          localStorage.removeItem(k);
+        } catch {}
+      });
+    } catch {}
+  }, []);
 
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
@@ -139,18 +172,13 @@ export const StudioSettingsPage: React.FC = () => {
           });
         }
       } else {
-        const reader = new FileReader();
-        reader.onload = (event) => {
-          const result = event.target?.result as string;
-          if (result) {
-            setLogoUrl(result);
-            setToast({
-              type: 'success',
-              message: '🎉 Đã tải ảnh Logo lên thành công!',
-            });
-          }
-        };
-        reader.readAsDataURL(file);
+        const compressed = await compressImageFile(file, 400, 400, 0.85);
+        setLogoUrl(compressed);
+        safeSetLocalStorage('lensy_current_studio_logo', compressed);
+        setToast({
+          type: 'success',
+          message: '🎉 Đã tải ảnh Logo lên thành công!',
+        });
       }
     } catch (err: any) {
       console.error('Lỗi upload logo Studio:', err);
@@ -210,23 +238,22 @@ export const StudioSettingsPage: React.FC = () => {
         }
 
         if (uploadRes.error) {
-          console.warn('[Storage] Upload failed, falling back to FileReader:', uploadRes.error);
-          const reader = new FileReader();
-          reader.onload = (event) => {
-            const result = event.target?.result as string;
-            if (result) {
-              setCoverUrl(result);
-              if (studio?.id) {
-                localStorage.setItem(`lensy_studio_cover_${studio.id}`, result);
-              }
-              localStorage.setItem('lensy_current_studio_cover', result);
-              setToast({
-                type: 'success',
-                message: '🎉 Tải ảnh bìa Studio thành công! Hãy bấm "Lưu Thông Tin Studio" để hoàn tất.',
-              });
+          console.warn('[Storage] Upload failed, falling back to compressed local base64:', uploadRes.error);
+          try {
+            const compressed = await compressImageFile(file, 1400, 700, 0.75);
+            setCoverUrl(compressed);
+            safeSetLocalStorage('lensy_current_studio_cover', compressed);
+            if (studio?.id) {
+              safeSetLocalStorage(`lensy_studio_cover_${studio.id}`, compressed);
             }
-          };
-          reader.readAsDataURL(file);
+            setToast({
+              type: 'success',
+              message: '🎉 Tải ảnh bìa Studio thành công! Hãy bấm "Lưu Thông Tin Studio" để hoàn tất.',
+            });
+          } catch (compErr) {
+            console.error('Lỗi nén ảnh bìa:', compErr);
+            throw compErr;
+          }
           return;
         }
 
@@ -238,31 +265,25 @@ export const StudioSettingsPage: React.FC = () => {
         if (newUrl) {
           setCoverUrl(newUrl);
           if (studio?.id) {
-            localStorage.setItem(`lensy_studio_cover_${studio.id}`, newUrl);
+            safeSetLocalStorage(`lensy_studio_cover_${studio.id}`, newUrl);
           }
-          localStorage.setItem('lensy_current_studio_cover', newUrl);
+          safeSetLocalStorage('lensy_current_studio_cover', newUrl);
           setToast({
             type: 'success',
             message: '🎉 Upload ảnh bìa Studio thành công! Hãy bấm "Lưu Thông Tin Studio" để lưu.',
           });
         }
       } else {
-        const reader = new FileReader();
-        reader.onload = (event) => {
-          const result = event.target?.result as string;
-          if (result) {
-            setCoverUrl(result);
-            if (studio?.id) {
-              localStorage.setItem(`lensy_studio_cover_${studio.id}`, result);
-            }
-            localStorage.setItem('lensy_current_studio_cover', result);
-            setToast({
-              type: 'success',
-              message: '🎉 [Demo] Đã tải ảnh bìa Studio lên thành công!',
-            });
-          }
-        };
-        reader.readAsDataURL(file);
+        const compressed = await compressImageFile(file, 1400, 700, 0.75);
+        setCoverUrl(compressed);
+        if (studio?.id) {
+          safeSetLocalStorage(`lensy_studio_cover_${studio.id}`, compressed);
+        }
+        safeSetLocalStorage('lensy_current_studio_cover', compressed);
+        setToast({
+          type: 'success',
+          message: '🎉 [Demo] Đã tải ảnh bìa Studio lên thành công!',
+        });
       }
     } catch (err: any) {
       console.error('Lỗi khi tải ảnh bìa Studio:', err);
@@ -614,16 +635,18 @@ export const StudioSettingsPage: React.FC = () => {
       const cleanFanpage = studioFanpage.trim();
       const cleanPhone = studioPhone.trim();
 
-      // Đồng bộ ngay vào localStorage metadata để đảm bảo offline & schema fallback luôn persist dữ liệu mới nhất
-      localStorage.setItem('lensy_current_studio_logo', cleanLogo);
+      // Đồng bộ an toàn vào localStorage (Chống lỗi QuotaExceeded)
+      safeSetLocalStorage('lensy_current_studio_logo', cleanLogo);
       if (cleanCover) {
-        localStorage.setItem('lensy_current_studio_cover', cleanCover);
-        localStorage.setItem(`lensy_studio_cover_${studio.id}`, cleanCover);
+        safeSetLocalStorage('lensy_current_studio_cover', cleanCover);
+        if (studio?.id) {
+          safeSetLocalStorage(`lensy_studio_cover_${studio.id}`, cleanCover);
+        }
       }
-      localStorage.setItem(`lensy_studio_meta_${studio.id}`, JSON.stringify({
+      safeSetLocalStorage(`lensy_studio_meta_${studio.id}`, JSON.stringify({
         name: cleanName,
-        logo_url: cleanLogo,
-        cover_url: cleanCover,
+        logo_url: cleanLogo.startsWith('data:') ? 'cached_logo' : cleanLogo,
+        cover_url: cleanCover.startsWith('data:') ? 'cached_cover' : cleanCover,
         address: cleanAddress,
         facebook_url: cleanFanpage,
         phone: cleanPhone,
@@ -1369,8 +1392,8 @@ export const StudioSettingsPage: React.FC = () => {
                           type="button"
                           onClick={() => {
                             setCoverUrl('');
-                            if (studio?.id) localStorage.removeItem(`lensy_studio_cover_${studio.id}`);
-                            localStorage.removeItem('lensy_current_studio_cover');
+                            if (studio?.id) safeRemoveLocalStorage(`lensy_studio_cover_${studio.id}`);
+                            safeRemoveLocalStorage('lensy_current_studio_cover');
                             setToast({ type: 'info', message: 'Đã bỏ ảnh bìa riêng, trở về ảnh bìa mặc định.' });
                           }}
                           className="px-2.5 py-1.5 rounded-xl bg-black/60 hover:bg-rose-600 text-white text-[11px] font-semibold backdrop-blur-md transition-all cursor-pointer"

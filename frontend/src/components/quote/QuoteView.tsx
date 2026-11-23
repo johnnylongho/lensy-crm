@@ -16,6 +16,7 @@ import { LegalQuoteDocument } from './LegalQuoteDocument';
 import { QuoteData, SessionType, PackageItem, Studio } from '../../types';
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
 import { useWorkspace } from '../../context/WorkspaceContext';
+import { safeGetLocalStorage } from '../../lib/storageHelper';
 import {
   Phone,
   MessageCircle,
@@ -370,10 +371,8 @@ export const QuoteView: React.FC<Props> = ({
               userData?.cover_image ||
               userData?.cover_url ||
               currentStudio?.cover_url ||
-              (typeof window !== 'undefined'
-                ? (localStorage.getItem('lensy_studio_cover_' + (studioData?.id || currentStudio?.id)) ||
-                   localStorage.getItem('lensy_current_studio_cover'))
-                : null) ||
+              (safeGetLocalStorage('lensy_studio_cover_' + (studioData?.id || currentStudio?.id)) ||
+                safeGetLocalStorage('lensy_current_studio_cover')) ||
               'https://images.unsplash.com/photo-1492691527719-9d1e07e534b4?auto=format&fit=crop&w=1200&q=80',
             studioAddress: studioData?.address || currentStudio?.address || undefined,
             studioTaxCode: studioData?.tax_code || currentStudio?.tax_code || undefined,
@@ -833,7 +832,7 @@ export const QuoteView: React.FC<Props> = ({
 
   const studioCoverUrl =
     quote.studioCoverUrl ||
-    (typeof window !== 'undefined' ? (localStorage.getItem('lensy_studio_cover_' + quote.studio_id) || localStorage.getItem('lensy_current_studio_cover')) : null) ||
+    (safeGetLocalStorage('lensy_studio_cover_' + quote.studio_id) || safeGetLocalStorage('lensy_current_studio_cover')) ||
     'https://images.unsplash.com/photo-1492691527719-9d1e07e534b4?auto=format&fit=crop&w=1200&q=80';
   const studioAvatarUrl =
     (quote.studioAvatarUrl && !quote.studioAvatarUrl.includes('lensy-logo.png') && quote.studioAvatarUrl !== '/lensy-logo.png')

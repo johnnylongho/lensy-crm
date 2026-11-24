@@ -13,6 +13,7 @@ import { CalendarEvent } from '../../types';
 import { useWorkspace } from '../../context/WorkspaceContext';
 import { generateVietQRUrl } from '../../utils/vietqr';
 import { formatVND } from '../../utils/finance';
+import { formatShowCode } from '../../utils/showCode';
 
 interface VietQRDepositModalProps {
   booking: CalendarEvent;
@@ -55,7 +56,7 @@ export const VietQRDepositModal: React.FC<VietQRDepositModalProps> = ({
     ? booking.depositAmount || Math.round((booking.packagePrice * 30) / 100)
     : Math.max(0, (booking.remainingAmount !== undefined ? booking.remainingAmount : booking.packagePrice - (booking.paidAmount || 0)));
 
-  const bookingCode = (booking.quoteToken || booking.id.slice(0, 6)).toUpperCase();
+  const bookingCode = formatShowCode(booking);
   const phoneTail = (booking.clientPhone || '0000').slice(-4);
   const transferMemo = `COC BG ${bookingCode} ${phoneTail}`;
 

@@ -24,6 +24,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useWorkspace } from '../../context/WorkspaceContext';
 import { BookingStatus, CalendarEvent } from '../../types';
 import { getCategoryConfig } from '../../utils/categoryConfig';
+import { generateNewShowCode } from '../../utils/showCode';
 
 interface Props {
   isOpen: boolean;
@@ -689,7 +690,13 @@ export const ImportBookingsModal: React.FC<Props> = ({
         deposit_amount: row.depositAmount,
         paid_amount: row.paidAmount,
         status: row.status,
-        quote_token: `qt_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`,
+        quote_token: generateNewShowCode({
+          category: row.sessionType,
+          sessionType: row.sessionType,
+          sessionTitle: `Lịch chụp ${row.clientName}`,
+          eventDate: row.eventDate,
+          existingBookings: events || [],
+        }),
         notes: row.notes || null,
       }));
 

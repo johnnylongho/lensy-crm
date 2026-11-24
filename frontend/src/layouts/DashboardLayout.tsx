@@ -407,11 +407,13 @@ export const DashboardLayout: React.FC = () => {
         <div className="space-y-4">
           {/* Top Header: Fixed Toggle Button */}
           <div className="flex items-center justify-between pb-3 border-b border-gray-100 dark:border-white/10 min-h-[44px]">
-            {/* Nút thu gọn / mở rộng menu - Cố định vị trí góc trên cùng bên trái, con trỏ chuột không dịch chuyển khi bấm */}
+            {/* Nút thu gọn / mở rộng menu - Cố định vị trí, kích thước w-10 h-10 đồng bộ hoàn hảo */}
             <button
               type="button"
               onClick={toggleSidebar}
-              className="hidden lg:flex w-9 h-9 items-center justify-center flex-shrink-0 rounded-xl text-gray-500 hover:text-orange-600 dark:text-zinc-400 dark:hover:text-orange-400 hover:bg-orange-50/80 dark:hover:bg-zinc-800 transition-all cursor-pointer"
+              className={`hidden lg:flex w-10 h-10 items-center justify-center flex-shrink-0 rounded-xl text-gray-500 hover:text-orange-600 dark:text-zinc-400 dark:hover:text-orange-400 hover:bg-orange-50/80 dark:hover:bg-zinc-800 transition-all cursor-pointer ${
+                isSidebarCollapsed ? 'mx-auto' : ''
+              }`}
               title={isSidebarCollapsed ? "Mở rộng thanh menu" : "Thu gọn thanh menu"}
               aria-label={isSidebarCollapsed ? "Mở rộng thanh menu" : "Thu gọn thanh menu"}
             >
@@ -460,23 +462,33 @@ export const DashboardLayout: React.FC = () => {
                         key={itemIdx}
                         to={item.to}
                         title={isSidebarCollapsed ? item.label : undefined}
-                        className={`flex items-center w-full h-10 px-2 rounded-xl text-xs font-medium transition-all group cursor-pointer ${
-                          isActive
-                            ? 'bg-orange-500/10 text-orange-600 dark:text-orange-400 font-bold border border-orange-500/20'
-                            : 'text-gray-600 dark:text-zinc-400 hover:bg-gray-100/80 dark:hover:bg-zinc-800/50 hover:text-gray-900 dark:hover:text-white'
-                        }`}
+                        className={
+                          isSidebarCollapsed
+                            ? `w-10 h-10 mx-auto rounded-xl flex items-center justify-center transition-all duration-200 cursor-pointer ${
+                                isActive
+                                  ? 'bg-gradient-to-tr from-orange-500 to-amber-500 text-white shadow-md shadow-orange-500/25 ring-0'
+                                  : 'text-gray-500 dark:text-zinc-400 hover:text-orange-600 dark:hover:text-orange-400 hover:bg-orange-50/80 dark:hover:bg-zinc-800/70'
+                              }`
+                            : `w-full h-10 px-3 rounded-xl flex items-center transition-all duration-200 group cursor-pointer ${
+                                isActive
+                                  ? 'bg-orange-500/10 text-orange-600 dark:text-orange-400 font-bold border border-orange-500/20 shadow-2xs'
+                                  : 'text-gray-600 dark:text-zinc-400 hover:bg-gray-100/80 dark:hover:bg-zinc-800/50 hover:text-gray-900 dark:hover:text-white font-medium'
+                              }`
+                        }
                       >
-                        <div
-                          className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors flex-shrink-0 ${
-                            isActive
-                              ? 'bg-orange-500 text-white shadow-xs'
+                        <Icon
+                          className={`w-5 h-5 flex-shrink-0 transition-colors ${
+                            isSidebarCollapsed
+                              ? isActive
+                                ? 'text-white'
+                                : 'text-gray-500 dark:text-zinc-400 group-hover:text-orange-600 dark:group-hover:text-orange-400'
+                              : isActive
+                              ? 'text-orange-500'
                               : 'text-gray-400 dark:text-zinc-500 group-hover:text-gray-700 dark:group-hover:text-white'
                           }`}
-                        >
-                          <Icon className="h-4 w-4" />
-                        </div>
+                        />
                         {!isSidebarCollapsed && (
-                          <span className="ml-3 truncate select-none">{item.label}</span>
+                          <span className="ml-3 truncate select-none text-xs">{item.label}</span>
                         )}
                       </Link>
                     );

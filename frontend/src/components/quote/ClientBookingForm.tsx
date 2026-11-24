@@ -25,6 +25,7 @@ import {
 import { PaymentSuccess } from './PaymentSuccess';
 import { getUnavailableDates, DayAvailability, ShiftType } from '../../lib/availabilityService';
 import { InteractiveAvailabilityCalendar } from './InteractiveAvailabilityCalendar';
+import { generateNewShowCode } from '../../utils/showCode';
 
 export interface MakeupArtistOption {
   id: string;
@@ -270,7 +271,6 @@ export const ClientBookingForm: React.FC<Props> = ({
     setIsLoading(true);
     setToastMessage(null);
 
-    const quoteToken = `q-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
     const cleanPhone = clientPhone.trim();
     const cleanName = clientName.trim();
     const cleanEmail = clientEmail.trim() || null;
@@ -351,6 +351,14 @@ export const ClientBookingForm: React.FC<Props> = ({
     const chosenDate = eventDate || new Date().toISOString().split('T')[0];
     const finalPrice = selectedPackage ? selectedPackage.price : defaultPrice;
     const finalDeposit = selectedPackage ? Math.round(selectedPackage.price * 0.3) : defaultDeposit;
+
+    // Sinh mã show chuẩn hóa theo Phương Án 3: [Viết Tắt Gói Chụp]-[YYMM]-[SốThứTự] (VD: PT-2611-01)
+    const quoteToken = generateNewShowCode({
+      category: sessionType,
+      sessionType: sessionType,
+      sessionTitle: shootRequirement,
+      eventDate: chosenDate,
+    });
 
     try {
       if (isSupabaseConfigured) {

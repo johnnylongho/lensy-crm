@@ -54,6 +54,7 @@ import { ProfitTrendChart } from './ProfitTrendChart';
 import { GrowthProgressBar } from './GrowthProgressBar';
 import { BookingStatusSelect } from './BookingStatusSelect';
 import { formatCurrencyVND } from '../../utils/currency';
+import { formatShowCode } from '../../utils/showCode';
 import { VerifiedBadge } from '../common/VerifiedBadge';
 import { ModernMetricCards } from './ModernMetricCards';
 import { StudioIntelligenceRail } from './StudioIntelligenceRail';
@@ -266,10 +267,13 @@ export const ClayStudioDashboard: React.FC<Props> = ({
   const filteredBookings = useMemo(() => {
     return validEvents.filter(b => {
       const q = searchQuery.toLowerCase();
+      const showCode = formatShowCode(b, validEvents).toLowerCase();
       const matchesSearch =
         !searchQuery ||
         b.clientName.toLowerCase().includes(q) ||
         b.id.toLowerCase().includes(q) ||
+        showCode.includes(q) ||
+        (b.quoteToken && b.quoteToken.toLowerCase().includes(q)) ||
         (b.clientPhone && b.clientPhone.includes(q)) ||
         (b.photographer?.full_name && b.photographer.full_name.toLowerCase().includes(q));
 
@@ -528,8 +532,8 @@ export const ClayStudioDashboard: React.FC<Props> = ({
       {/* ===================================================================== */}
       {/* 4. WORKFLOW DISPATCH CENTER (2-COLUMN RESPONSIVE LAYOUT)              */}
       {/* ===================================================================== */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <div className={showIntelligenceRail ? "lg:col-span-8 space-y-6" : "lg:col-span-12 space-y-6"}>
+      <div className={`grid grid-cols-1 ${showIntelligenceRail && dashboardView !== 'kanban' ? 'lg:grid-cols-12' : ''} gap-6 items-start`}>
+        <div className={showIntelligenceRail && dashboardView !== 'kanban' ? "lg:col-span-8 space-y-6" : "w-full lg:col-span-12 space-y-6"}>
           <div className="rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-zinc-900/50 p-4 sm:p-6 shadow-sm">
             {/* ================================================================= */}
             {/* TẦNG 1: TABS ĐIỀU HƯỚNG RIÊNG BIỆT (LAYER 1: RESPONSIVE TABS)     */}
@@ -585,20 +589,22 @@ export const ClayStudioDashboard: React.FC<Props> = ({
                   );
                 })}
 
-                {/* Nút Toggle Cột Trí Tuệ Studio (AI Rail) */}
-                <button
-                  type="button"
-                  onClick={() => setShowIntelligenceRail(!showIntelligenceRail)}
-                  className={`ml-auto hidden lg:flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
-                    showIntelligenceRail
-                      ? 'bg-orange-500/10 border-orange-500/30 text-orange-600 dark:text-orange-400'
-                      : 'bg-slate-100 dark:bg-zinc-800 border-slate-200 dark:border-zinc-700 text-slate-500 hover:text-slate-800 dark:hover:text-zinc-200'
-                  }`}
-                  title="Bật/Tắt Cột Phân Tích Thông Minh Studio"
-                >
-                  <Sparkles className="w-3.5 h-3.5 text-orange-500" />
-                  <span>{showIntelligenceRail ? 'Đóng AI Rail' : 'Mở AI Rail'}</span>
-                </button>
+                {/* Nút Toggle Cột Trí Tuệ Studio (AI Rail) - Chỉ hiển thị khi ở các tab Danh Sách / Lịch Tuần / ROI */}
+                {dashboardView !== 'kanban' && (
+                  <button
+                    type="button"
+                    onClick={() => setShowIntelligenceRail(!showIntelligenceRail)}
+                    className={`ml-auto hidden lg:flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                      showIntelligenceRail
+                        ? 'bg-orange-500/10 border-orange-500/30 text-orange-600 dark:text-orange-400'
+                        : 'bg-slate-100 dark:bg-zinc-800 border-slate-200 dark:border-zinc-700 text-slate-500 hover:text-slate-800 dark:hover:text-zinc-200'
+                    }`}
+                    title="Bật/Tắt Cột Phân Tích Thông Minh Studio"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-orange-500" />
+                    <span>{showIntelligenceRail ? 'Đóng AI Rail' : 'Mở AI Rail'}</span>
+                  </button>
+                )}
               </div>
             </div>
 
@@ -768,10 +774,10 @@ export const ClayStudioDashboard: React.FC<Props> = ({
                       onClick={() => setSelectedBooking(b)}
                       className="cursor-pointer hover:bg-slate-50/80 dark:hover:bg-zinc-800/40 transition-colors group"
                     >
-                      {/* ID */}
+                      {/* ID / Mã Show chuẩn hóa (Phương Án 3: PT-2611-01) */}
                       <td className="py-3 px-3.5">
-                        <span className="inline-block bg-orange-50 text-orange-700 dark:bg-orange-500/10 dark:text-orange-400 px-2 py-1 rounded-md text-xs font-mono font-bold border border-orange-200/60 dark:border-orange-500/20">
-                          #{b.id.substring(0, 8)}
+                        <span className="inline-block bg-orange-50 text-orange-700 dark:bg-orange-500/10 dark:text-orange-400 px-2 py-1 rounded-md text-xs font-mono font-bold border border-orange-200/60 dark:border-orange-500/20" title={`Mã show: #${formatShowCode(b, validEvents)}`}>
+                          #{formatShowCode(b, validEvents)}
                         </span>
                       </td>
 
@@ -863,7 +869,7 @@ export const ClayStudioDashboard: React.FC<Props> = ({
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <span className="inline-block bg-orange-50 text-orange-700 dark:bg-orange-500/10 dark:text-orange-400 px-2 py-0.5 rounded-md text-[10px] font-mono font-bold border border-orange-200/60 dark:border-orange-500/20">
-                        #{b.id.substring(0, 8)}
+                        #{formatShowCode(b, validEvents)}
                       </span>
                       <h4 className="font-bold text-sm text-slate-900 dark:text-white leading-tight mt-1">
                         {b.clientName}
@@ -966,8 +972,8 @@ export const ClayStudioDashboard: React.FC<Props> = ({
           </div>
         </div>
 
-        {/* Right Column: Studio Intelligence Rail */}
-        {showIntelligenceRail && (
+        {/* Right Column: Studio Intelligence Rail (Tự động mở rộng 100% toàn màn hình cho Kanban Pipeline 5 bước) */}
+        {showIntelligenceRail && dashboardView !== 'kanban' && (
           <div className="lg:col-span-4">
             <StudioIntelligenceRail
               events={events}
@@ -996,7 +1002,7 @@ export const ClayStudioDashboard: React.FC<Props> = ({
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-white/10">
               <div>
                 <span className="font-mono font-bold text-orange-600 dark:text-orange-400">
-                  ID: {selectedBooking.id.substring(0, 12)}
+                  Mã Show: #{formatShowCode(selectedBooking, validEvents)}
                 </span>
                 <h4 className="text-base font-bold text-slate-900 dark:text-white mt-0.5">
                   {selectedBooking.clientName}

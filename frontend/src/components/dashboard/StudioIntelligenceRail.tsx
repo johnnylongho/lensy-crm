@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { CalendarEvent } from '../../types';
 import { formatVND } from '../../utils/finance';
+import { formatShowCode } from '../../utils/showCode';
 import { InstallPwaButton } from './InstallPwaButton';
 
 interface StudioIntelligenceRailProps {
@@ -243,7 +244,7 @@ export const StudioIntelligenceRail: React.FC<StudioIntelligenceRailProps> = ({
                         {show.clientName}
                       </span>
                       <span className="text-[10px] font-mono text-orange-600 dark:text-orange-400 font-semibold">
-                        #{(show.quoteToken || show.id.slice(0, 6)).toUpperCase()}
+                        #{formatShowCode(show, events)}
                       </span>
                     </div>
                     <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 truncate">

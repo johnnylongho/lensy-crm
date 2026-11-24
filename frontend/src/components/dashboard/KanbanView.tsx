@@ -9,6 +9,7 @@ import { BookingStatusSelect, STATUS_CONFIG } from './BookingStatusSelect';
 import { ZaloNotificationModal } from './ZaloNotificationModal';
 import { CompletedShootsHistoryModal } from './CompletedShootsHistoryModal';
 import { getCategoryConfig } from '../../utils/categoryConfig';
+import { formatShowCode } from '../../utils/showCode';
 import { VerifiedBadge } from '../common/VerifiedBadge';
 import {
   DndContext,
@@ -144,6 +145,7 @@ const kanbanCollisionDetection: CollisionDetection = (args) => {
  */
 const CompactKanbanCardContent: React.FC<{
   item: CalendarEvent;
+  allEvents?: CalendarEvent[];
   isOverlay?: boolean;
   onSelectBooking?: (booking: CalendarEvent) => void;
   onOpenDebtReminder?: (booking: CalendarEvent) => void;
@@ -153,6 +155,7 @@ const CompactKanbanCardContent: React.FC<{
   onEditCategory?: (booking: CalendarEvent) => void;
 }> = ({
   item,
+  allEvents,
   isOverlay = false,
   onSelectBooking,
   onOpenDebtReminder,
@@ -168,36 +171,22 @@ const CompactKanbanCardContent: React.FC<{
   return (
     <div
       onClick={() => onSelectBooking && onSelectBooking(item)}
-      className={`w-full p-3.5 rounded-xl border border-slate-200/80 dark:border-white/10 ${statusTheme.accentBorder || 'border-l-4 border-l-blue-500'} bg-white dark:bg-zinc-900/70 backdrop-blur-md select-none transition-all duration-200 shadow-sm hover:shadow flex flex-col gap-2.5 text-xs ${
+      className={`w-full p-2.5 rounded-xl border border-slate-200/90 dark:border-white/10 ${
+        statusTheme.accentBorder || 'border-l-3 border-l-blue-500'
+      } bg-white dark:bg-zinc-900/90 backdrop-blur-md select-none transition-all duration-150 shadow-2xs hover:shadow-xs flex flex-col gap-2 text-xs overflow-hidden ${
         isOverlay
-          ? 'rotate-2 scale-105 shadow-xl ring-2 ring-amber-400 cursor-grabbing'
-          : 'hover:scale-[1.02] cursor-grab active:cursor-grabbing'
+          ? 'rotate-2 scale-105 shadow-xl ring-2 ring-orange-500 cursor-grabbing'
+          : 'hover:border-slate-300 dark:hover:border-white/20 cursor-grab active:cursor-grabbing'
       }`}
     >
-      {/* Hàng 1: Tên Khách Hàng (In đậm) & Cụm nút thao tác (Thùng rác, Quick Status, Grip) */}
+      {/* Hàng 1: Tên Khách Hàng (In đậm) & Cụm thao tác nhanh (Đổi status xs, Nút xóa) */}
       <div className="flex items-center justify-between gap-1.5 w-full min-w-0">
-        <div className="min-w-0 flex-1 flex items-center gap-1.5 flex-wrap">
-          <span
-            className="font-semibold text-gray-900 dark:text-gray-50 text-xs sm:text-[13px] leading-tight hover:text-amber-600 dark:hover:text-amber-400 transition-colors truncate"
-          >
-            {item.clientName}
-          </span>
-          {/* Nhãn phân loại loại hình chụp (Category Badge) */}
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              if (onEditCategory) onEditCategory(item);
-            }}
-            className={`text-[9px] px-1.5 py-0.5 rounded font-bold border flex items-center gap-1 transition-all hover:scale-105 cursor-pointer flex-shrink-0 shadow-xs ${catCfg.color}`}
-          >
-            <span className={`w-1.5 h-1.5 rounded-full ${catCfg.dotColor}`} />
-            <span>{catCfg.label}</span>
-            {item.package_type && (
-              <span className="opacity-75 font-normal max-w-[80px] truncate">· {item.package_type}</span>
-            )}
-          </button>
-        </div>
+        <span
+          className="font-bold text-slate-900 dark:text-zinc-100 text-xs leading-snug hover:text-orange-600 dark:hover:text-orange-400 transition-colors truncate"
+          title={item.clientName}
+        >
+          {item.clientName}
+        </span>
 
         {/* Cụm thao tác nhanh: Đổi status + Xóa */}
         <div
@@ -210,7 +199,7 @@ const CompactKanbanCardContent: React.FC<{
               onChange={newStatus => {
                 onStatusChange(item.id, newStatus);
               }}
-              size="sm"
+              size="xs"
             />
           )}
 
@@ -221,20 +210,39 @@ const CompactKanbanCardContent: React.FC<{
                 e.stopPropagation();
                 onDeleteBooking(item);
               }}
-              className="p-1 rounded-lg text-gray-400 dark:text-gray-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
+              className="p-1 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
               title="Xóa lịch chụp"
             >
-              <Trash2 className="w-3.5 h-3.5" />
+              <Trash2 className="w-3 h-3" />
             </button>
           )}
         </div>
       </div>
 
-      {/* Hàng 2: Ngày chụp + Staff Avatars (Trái) & Trạng thái thanh toán (Phải) */}
-      <div className="flex items-center justify-between gap-2 pt-0.5 w-full">
+      {/* Hàng 2: Mã Show & Nhãn phân loại loại hình chụp (Category Badge) */}
+      <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+        <span className="text-[10px] font-mono font-bold text-orange-600 dark:text-orange-400 bg-orange-50 dark:bg-orange-500/10 px-1.5 py-0.5 rounded border border-orange-200/60 dark:border-orange-500/20 shrink-0">
+          #{formatShowCode(item, allEvents)}
+        </span>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            if (onEditCategory) onEditCategory(item);
+          }}
+          className={`text-[10px] px-1.5 py-0.5 rounded-md font-semibold border flex items-center gap-1 transition-all hover:opacity-85 cursor-pointer max-w-full truncate shadow-2xs ${catCfg.color}`}
+          title={catCfg.label}
+        >
+          <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${catCfg.dotColor}`} />
+          <span className="truncate">{catCfg.label}</span>
+        </button>
+      </div>
+
+      {/* Hàng 3: Ngày chụp + Staff Avatars (Trái) & Trạng thái thanh toán (Phải) */}
+      <div className="flex items-center justify-between gap-1 pt-1 border-t border-slate-100 dark:border-white/5 w-full text-[10px]">
         {/* Ngày chụp + Staff Avatars */}
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="font-mono text-[11px] font-medium text-gray-500 dark:text-gray-400 truncate">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className="font-mono text-slate-500 dark:text-zinc-400 truncate">
             {item.eventDate}
           </span>
 
@@ -242,45 +250,45 @@ const CompactKanbanCardContent: React.FC<{
           {(item.photographer || item.makeup_artist) && (
             <div className="flex items-center -space-x-1.5 flex-shrink-0">
               {item.photographer && (
-                <div className="relative">
+                <div className="relative shrink-0">
                   <div
-                    className="w-5 h-5 rounded-full overflow-hidden border border-amber-500/70 bg-amber-500/20 shadow-sm"
+                    className="w-[18px] h-[18px] min-w-[18px] min-h-[18px] max-w-[18px] max-h-[18px] rounded-full overflow-hidden border border-orange-400/80 bg-orange-100 shadow-2xs shrink-0"
                     title={`Thợ chụp: ${item.photographer?.full_name || 'Thợ ảnh'}${item.photographer?.is_verified ? ' (Đã xác thực)' : ''}`}
                   >
                     <img
                       src={item.photographer.avatar_url || '/mirmia-logo.png'}
                       alt={item.photographer?.full_name || 'Thợ ảnh'}
-                      className="w-full h-full object-cover"
+                      className="w-full h-full object-cover block"
                       onError={(e) => {
                         (e.target as HTMLImageElement).src = '/mirmia-logo.png';
                       }}
                     />
                   </div>
                   {item.photographer.is_verified && (
-                    <span className="absolute -bottom-1 -right-1 bg-white dark:bg-slate-900 rounded-full flex items-center justify-center pointer-events-none">
-                      <VerifiedBadge className="w-2.5 h-2.5" />
+                    <span className="absolute -bottom-0.5 -right-0.5 bg-white dark:bg-zinc-900 rounded-full flex items-center justify-center pointer-events-none">
+                      <VerifiedBadge className="w-2 h-2" />
                     </span>
                   )}
                 </div>
               )}
               {item.makeup_artist && (
-                <div className="relative">
+                <div className="relative shrink-0">
                   <div
-                    className="w-5 h-5 rounded-full overflow-hidden border border-fuchsia-500/70 bg-fuchsia-500/20 shadow-sm"
+                    className="w-[18px] h-[18px] min-w-[18px] min-h-[18px] max-w-[18px] max-h-[18px] rounded-full overflow-hidden border border-fuchsia-400/80 bg-fuchsia-100 shadow-2xs shrink-0"
                     title={`Thợ Makeup (MUA): ${item.makeup_artist?.full_name || 'MUA'}${item.makeup_artist?.is_verified ? ' (Đã xác thực)' : ''}`}
                   >
                     <img
                       src={item.makeup_artist.avatar_url || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150'}
                       alt={item.makeup_artist?.full_name || 'MUA'}
-                      className="w-full h-full object-cover"
+                      className="w-full h-full object-cover block"
                       onError={(e) => {
                         (e.target as HTMLImageElement).src = '/mirmia-logo.png';
                       }}
                     />
                   </div>
                   {item.makeup_artist.is_verified && (
-                    <span className="absolute -bottom-1 -right-1 bg-white dark:bg-slate-900 rounded-full flex items-center justify-center pointer-events-none">
-                      <VerifiedBadge className="w-2.5 h-2.5" />
+                    <span className="absolute -bottom-0.5 -right-0.5 bg-white dark:bg-zinc-900 rounded-full flex items-center justify-center pointer-events-none">
+                      <VerifiedBadge className="w-2 h-2" />
                     </span>
                   )}
                 </div>
@@ -289,8 +297,8 @@ const CompactKanbanCardContent: React.FC<{
           )}
         </div>
 
-        {/* Trạng thái thanh toán ngắn gọn: "Nợ: 5.000.000đ" nhỏ màu đỏ hoặc "Đã đủ 100%" nhỏ màu xanh + Nút Sửa tài chính */}
-        <div className="flex items-center gap-1.5 flex-shrink-0" onPointerDown={(e) => e.stopPropagation()}>
+        {/* Trạng thái thanh toán ngắn gọn: "Nợ: 550k" hoặc "Đủ 100%" + Nút Sửa tài chính */}
+        <div className="flex items-center gap-1 shrink-0" onPointerDown={(e) => e.stopPropagation()}>
           {remainingDebt > 0 ? (
             <span
               onClick={(e) => {
@@ -302,16 +310,22 @@ const CompactKanbanCardContent: React.FC<{
                   onOpenDebtReminder(item);
                 }
               }}
-              className="text-[10px] font-semibold font-mono px-1.5 py-0.5 rounded bg-rose-50 dark:bg-rose-950 text-rose-600 dark:text-rose-300 border border-rose-200 dark:border-rose-900/50 flex items-center gap-1 flex-shrink-0 cursor-pointer"
-              title="Còn nợ tiền show"
+              className={`font-mono font-bold px-1.5 py-0.5 rounded-md border flex items-center gap-1 shrink-0 text-[10px] ${
+                onOpenDebtReminder && (item.status === 'editing' || item.status === 'da_tra_file' || item.status === 'done')
+                  ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 border-rose-200/80 dark:border-rose-900/50 hover:bg-rose-100 cursor-pointer'
+                  : 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 border-amber-200/80 dark:border-amber-900/50'
+              }`}
+              title={`Còn nợ: ${remainingDebt.toLocaleString('vi-VN')} đ`}
             >
-              <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse flex-shrink-0" />
-              <span>Nợ: {remainingDebt.toLocaleString('vi-VN')} đ</span>
+              <span className="w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0" />
+              <span>
+                Nợ: {remainingDebt >= 1000000 ? `${(remainingDebt / 1000000).toFixed(1).replace('.0', '')}tr` : `${Math.round(remainingDebt / 1000)}k`}
+              </span>
             </span>
           ) : (
-            <span className="text-[10px] font-medium font-mono px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-900/50 flex items-center gap-1 flex-shrink-0">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 flex-shrink-0" />
-              <span>Đã đủ 100%</span>
+            <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 border border-emerald-200/80 dark:border-emerald-900/50 flex items-center gap-1 shrink-0">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+              <span>Đủ 100%</span>
             </span>
           )}
 
@@ -322,10 +336,10 @@ const CompactKanbanCardContent: React.FC<{
                 e.stopPropagation();
                 onEditFinancials(item);
               }}
-              className="p-1 rounded-md text-gray-400 hover:text-gray-700 dark:text-gray-500 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+              className="p-1 rounded-md text-slate-400 hover:text-slate-700 dark:text-zinc-500 dark:hover:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
               title="Cập nhật tài chính"
             >
-              <Pencil className="w-3 h-3" />
+              <Pencil className="w-2.5 h-2.5" />
             </button>
           )}
         </div>
@@ -337,6 +351,7 @@ const CompactKanbanCardContent: React.FC<{
 // Sortable Card Wrapper
 const SortableCard: React.FC<{
   item: CalendarEvent;
+  allEvents?: CalendarEvent[];
   columnStatus: BookingStatus;
   onSelectBooking?: (booking: CalendarEvent) => void;
   onOpenDebtReminder?: (booking: CalendarEvent) => void;
@@ -344,7 +359,7 @@ const SortableCard: React.FC<{
   onDeleteBooking?: (booking: CalendarEvent) => void;
   onEditFinancials?: (booking: CalendarEvent) => void;
   onEditCategory?: (booking: CalendarEvent) => void;
-}> = ({ item, columnStatus, onSelectBooking, onOpenDebtReminder, onStatusChange, onDeleteBooking, onEditFinancials, onEditCategory }) => {
+}> = ({ item, allEvents, columnStatus, onSelectBooking, onOpenDebtReminder, onStatusChange, onDeleteBooking, onEditFinancials, onEditCategory }) => {
   const {
     attributes,
     listeners,
@@ -381,6 +396,7 @@ const SortableCard: React.FC<{
     <div ref={setNodeRef} style={style} {...attributes} {...listeners} className="w-full">
       <CompactKanbanCardContent
         item={item}
+        allEvents={allEvents}
         onSelectBooking={onSelectBooking}
         onOpenDebtReminder={onOpenDebtReminder}
         onStatusChange={onStatusChange}
@@ -396,6 +412,7 @@ const SortableCard: React.FC<{
 const KanbanColumn: React.FC<{
   column: ColumnDef;
   events: CalendarEvent[];
+  allEvents?: CalendarEvent[];
   totalColEventsCount: number;
   archivedCount: number;
   isHighlighted?: boolean;
@@ -409,6 +426,7 @@ const KanbanColumn: React.FC<{
 }> = ({
   column,
   events,
+  allEvents,
   totalColEventsCount,
   archivedCount,
   isHighlighted = false,
@@ -435,60 +453,64 @@ const KanbanColumn: React.FC<{
   return (
     <div
       ref={setNodeRef}
-      className={`min-w-[320px] w-[320px] flex-shrink-0 flex flex-col rounded-xl p-4 transition-all duration-150 ${
+      className={`w-full min-w-0 flex flex-col rounded-2xl p-2.5 sm:p-3 transition-all duration-150 ${
         activeHover
-          ? 'border border-amber-400 bg-amber-500/10 dark:bg-amber-500/10 shadow-md ring-2 ring-amber-400/40 backdrop-blur-2xl'
-          : 'bg-white/90 dark:bg-zinc-900/50 border border-slate-200 dark:border-white/10 backdrop-blur-2xl shadow-sm'
+          ? 'border border-orange-400 bg-orange-500/10 dark:bg-orange-500/10 shadow-md ring-2 ring-orange-400/40 backdrop-blur-2xl'
+          : 'bg-slate-50/70 dark:bg-zinc-900/50 border border-slate-200/80 dark:border-white/5 backdrop-blur-2xl shadow-2xs'
       }`}
     >
       {/* Column Header */}
-      <div className="pb-3 mb-3 border-b border-gray-100 dark:border-white/10 flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <span className={`w-2 h-2 rounded-full ${column.dotColor} flex-shrink-0`} />
-          <span className="text-xs font-semibold text-gray-800 dark:text-gray-100">
+      <div className="pb-2 mb-2 border-b border-slate-200/60 dark:border-white/10 flex items-center justify-between gap-1">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className={`w-2 h-2 rounded-full ${column.dotColor} shrink-0`} />
+          <span className="text-xs font-bold text-slate-800 dark:text-zinc-100 truncate">
             {column.title}
           </span>
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1 shrink-0">
           {isDoneColumn && archivedCount > 0 && (
             <span
-              className="text-[10px] px-1.5 py-0.5 rounded font-mono font-medium bg-gray-100 dark:bg-white/10 text-gray-500 dark:text-gray-400"
+              className="text-[9px] px-1 py-0.2 rounded font-mono font-bold bg-slate-200/60 dark:bg-white/10 text-slate-600 dark:text-zinc-400"
+              title={`Đã lưu trữ ${archivedCount} lịch hoàn tất > 7 ngày`}
             >
               +{archivedCount}
             </span>
           )}
-          <span className="px-2 py-0.5 text-xs font-mono font-medium rounded-full bg-gray-100 dark:bg-white/10 text-gray-600 dark:text-gray-300">
+          <span className="px-1.5 py-0.2 text-[10px] font-mono font-bold rounded-full bg-white dark:bg-zinc-800 text-slate-700 dark:text-zinc-200 border border-slate-200/60 dark:border-white/10 shadow-2xs">
             {events.length}
           </span>
         </div>
       </div>
 
       {/* Subtotal of column */}
-      <div className="mb-3 px-1 text-xs text-gray-500 dark:text-gray-400 font-mono flex items-center justify-between">
+      <div className="mb-2 px-0.5 text-[10px] text-slate-500 dark:text-zinc-400 font-mono flex items-center justify-between">
         <span>Tổng giá trị:</span>
-        <span className="text-xs font-semibold text-gray-900 dark:text-white">
-          {totalRevenue.toLocaleString('vi-VN')} đ
+        <span className="font-bold text-slate-900 dark:text-white">
+          {totalRevenue >= 1000000
+            ? `${(totalRevenue / 1000000).toFixed(1).replace('.0', '')}tr`
+            : `${totalRevenue.toLocaleString('vi-VN')} đ`}
         </span>
       </div>
 
       {/* Cards list with SortableContext */}
       <SortableContext items={events.map(e => e.id)} strategy={verticalListSortingStrategy}>
-        <div className="space-y-2 flex-1 min-h-[120px]">
+        <div className="space-y-2 flex-1 min-h-[90px]">
           {events.length === 0 ? (
             <div
-              className={`text-center py-8 px-2 text-xs border border-dashed rounded-xl transition-colors ${
+              className={`text-center py-6 px-1 text-[11px] border border-dashed rounded-xl transition-colors ${
                 activeHover
-                  ? 'border-amber-400 bg-amber-500/10 text-amber-500 dark:text-amber-300 font-bold'
-                  : 'border-gray-200 dark:border-white/10 text-gray-400 dark:text-gray-500'
+                  ? 'border-orange-400 bg-orange-500/10 text-orange-600 dark:text-orange-300 font-bold'
+                  : 'border-slate-200 dark:border-white/10 text-slate-400 dark:text-zinc-500'
               }`}
             >
-              {activeHover ? 'Thả vào đây để đổi trạng thái' : 'Trống lịch'}
+              {activeHover ? 'Thả vào đây' : 'Trống lịch'}
             </div>
           ) : (
             events.map(item => (
               <SortableCard
                 key={item.id}
                 item={item}
+                allEvents={allEvents}
                 columnStatus={column.status}
                 onSelectBooking={onSelectBooking}
                 onOpenDebtReminder={onOpenDebtReminder}
@@ -504,14 +526,14 @@ const KanbanColumn: React.FC<{
 
       {/* Cơ chế Auto-Archive: Nút "Xem lịch sử hoàn tất" ở cuối cột Hoàn tất */}
       {isDoneColumn && onOpenDoneHistory && (
-        <div className="pt-3 mt-auto border-t border-gray-200 dark:border-white/10">
+        <div className="pt-2 mt-auto border-t border-slate-200/60 dark:border-white/10">
           <button
             type="button"
             onClick={onOpenDoneHistory}
-            className="w-full py-2 px-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/20 dark:hover:bg-emerald-900/30 border border-emerald-200 dark:border-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold flex items-center justify-center gap-1.5 transition-all shadow-sm hover:scale-[1.01] active:scale-[0.99] cursor-pointer"
+            className="w-full py-1.5 px-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/20 dark:hover:bg-emerald-900/30 border border-emerald-200 dark:border-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold flex items-center justify-center gap-1 transition-all shadow-2xs cursor-pointer"
           >
-            <History className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-            <span>Xem lịch sử hoàn tất ({totalColEventsCount})</span>
+            <History className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+            <span className="truncate">Lịch sử ({totalColEventsCount})</span>
           </button>
         </div>
       )}
@@ -636,7 +658,7 @@ export const KanbanView: React.FC<Props> = ({
         </h3>
       </div>
 
-      {/* 5 Kanban Columns: Container flex flex-nowrap overflow-x-auto gap-4 p-4 */}
+      {/* 5 Kanban Columns: Tối ưu Grid 5 cột nằm gọn 1 màn hình, hoàn toàn không cuộn ngang */}
       <DndContext
         sensors={sensors}
         collisionDetection={kanbanCollisionDetection}
@@ -644,7 +666,7 @@ export const KanbanView: React.FC<Props> = ({
         onDragOver={handleDragOver}
         onDragEnd={handleDragEnd}
       >
-        <div className="flex flex-nowrap overflow-x-auto gap-4 p-4 pb-6 scrollbar-thin">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2 lg:gap-2.5 w-full">
           {COLUMNS.map(col => {
             const allColEvents = events.filter(
               e => col.matchStatuses.includes(e.status) || e.status === col.status
@@ -671,6 +693,7 @@ export const KanbanView: React.FC<Props> = ({
                 key={col.status}
                 column={col}
                 events={displayedEvents}
+                allEvents={events}
                 totalColEventsCount={allColEvents.length}
                 archivedCount={archivedCount}
                 isHighlighted={isColHighlighted}
@@ -694,8 +717,8 @@ export const KanbanView: React.FC<Props> = ({
           }}
         >
           {activeBooking ? (
-            <div className="w-[300px] max-w-full cursor-grabbing pointer-events-none">
-              <CompactKanbanCardContent item={activeBooking} isOverlay={true} />
+            <div className="w-[260px] max-w-full cursor-grabbing pointer-events-none">
+              <CompactKanbanCardContent item={activeBooking} allEvents={events} isOverlay={true} />
             </div>
           ) : null}
         </DragOverlay>

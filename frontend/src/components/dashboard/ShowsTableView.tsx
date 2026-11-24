@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { CalendarEvent, BookingStatus } from '../../types';
 import { formatVND } from '../../utils/finance';
+import { formatShowCode } from '../../utils/showCode';
 import { STATUS_CONFIG } from './BookingStatusSelect';
 
 interface ShowsTableViewProps {
@@ -44,11 +45,13 @@ export const ShowsTableView: React.FC<ShowsTableViewProps> = ({
     return events.filter(e => {
       if (e.status === 'cancelled' || (e.status as any) === 'da_huy') return false;
 
-      const code = (e.quoteToken || e.id.slice(0, 6)).toLowerCase();
+      const code = formatShowCode(e, events).toLowerCase();
+      const rawCode = (e.quoteToken || e.id.slice(0, 6)).toLowerCase();
       const matchSearch =
         e.clientName.toLowerCase().includes(searchTerm.toLowerCase()) ||
         (e.clientPhone || '').includes(searchTerm) ||
         code.includes(searchTerm.toLowerCase()) ||
+        rawCode.includes(searchTerm.toLowerCase()) ||
         (e.sessionTitle || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
         (e.sessionType || '').toLowerCase().includes(searchTerm.toLowerCase());
 
@@ -164,7 +167,7 @@ export const ShowsTableView: React.FC<ShowsTableViewProps> = ({
               </tr>
             ) : (
               filteredEvents.map(event => {
-                const code = (event.quoteToken || event.id.slice(0, 6)).toUpperCase();
+                const code = formatShowCode(event, events);
                 return (
                   <tr
                     key={event.id}

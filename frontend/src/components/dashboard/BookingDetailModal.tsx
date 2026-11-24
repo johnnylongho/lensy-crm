@@ -21,6 +21,7 @@ import {
 } from '../../lib/conflictScanner';
 import { STANDARD_CATEGORIES, getCategoryConfig, normalizeCategory } from '../../utils/categoryConfig';
 import { formatCurrencyVND, parseCurrencyVND } from '../../utils/currency';
+import { formatShowCode } from '../../utils/showCode';
 import {
   X,
   Calendar,
@@ -1148,6 +1149,10 @@ export const BookingDetailModal: React.FC<Props> = ({
                   <span>{packageType}</span>
                 </span>
               )}
+              <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded-md bg-orange-500/10 text-orange-400 border border-orange-500/30 flex items-center gap-1">
+                <span>Mã Show:</span>
+                <span>#{formatShowCode(booking)}</span>
+              </span>
             </div>
             <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight truncate">
               {booking.clientName}
@@ -2802,7 +2807,7 @@ export const BookingDetailModal: React.FC<Props> = ({
                     <span>Gửi Cổng Khách Hàng (Client Portal)</span>
                   </span>
                   <span className="text-[10px] text-slate-400 font-mono">
-                    Token: {booking.quoteToken}
+                    Mã Show: #{formatShowCode(booking)}
                   </span>
                 </div>
 

@@ -14,7 +14,7 @@ export const VerifiedBadge: React.FC<Props> = ({
 }) => {
   const sizeClasses = {
     sm: 'w-4 h-4',
-    md: 'w-4.5 h-4.5',
+    md: 'w-[18px] h-[18px]',
     lg: 'w-5 h-5',
   };
 

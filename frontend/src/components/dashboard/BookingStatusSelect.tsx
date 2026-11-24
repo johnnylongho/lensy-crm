@@ -5,7 +5,7 @@ import { ChevronDown } from 'lucide-react';
 interface Props {
   status: BookingStatus;
   onChange: (newStatus: BookingStatus) => void;
-  size?: 'sm' | 'md';
+  size?: 'xs' | 'sm' | 'md';
 }
 
 export const STATUS_CONFIG: Record<
@@ -213,24 +213,36 @@ export const BookingStatusSelect: React.FC<Props> = ({
   return (
     <div
       ref={containerRef}
-      className={`relative inline-flex items-center ${size === 'sm' ? 'min-w-[105px]' : 'min-w-[125px]'}`}
+      className={`relative inline-flex items-center ${
+        size === 'xs' ? 'min-w-[78px]' : size === 'sm' ? 'min-w-[105px]' : 'min-w-[125px]'
+      }`}
       onPointerDown={e => e.stopPropagation()}
     >
       {/* Trigger Button hiển thị chuẩn: Chấm tròn CSS + Tên trạng thái + Mũi tên */}
       <button
         type="button"
         onClick={toggleDropdown}
-        className={`w-full inline-flex items-center justify-between gap-1.5 rounded-lg font-bold border transition-all shadow-xs cursor-pointer select-none ${
-          size === 'sm' ? 'px-2 py-1 text-[11px]' : 'px-2.5 py-1.5 text-xs'
+        className={`w-full inline-flex items-center justify-between gap-1 rounded-md font-bold border transition-all shadow-2xs cursor-pointer select-none ${
+          size === 'xs'
+            ? 'px-1.5 py-0.5 text-[10px]'
+            : size === 'sm'
+            ? 'px-2 py-1 text-[11px]'
+            : 'px-2.5 py-1.5 text-xs'
         } ${current.badgeBg} ${current.textColor} ${current.borderColor} bg-white dark:bg-zinc-900 hover:opacity-90`}
         title="Bấm để đổi trạng thái lịch chụp"
       >
         <span className="inline-flex items-center min-w-0">
-          <span className={`w-2 h-2 rounded-full inline-block mr-2 flex-shrink-0 ${current.dotColor}`} />
+          <span
+            className={`${
+              size === 'xs' ? 'w-1.5 h-1.5 mr-1' : 'w-2 h-2 mr-2'
+            } rounded-full inline-block flex-shrink-0 ${current.dotColor}`}
+          />
           <span className="truncate">{current.label}</span>
         </span>
         <ChevronDown
-          className={`w-3 h-3 text-slate-400 dark:text-zinc-500 flex-shrink-0 transition-transform duration-150 ${
+          className={`${
+            size === 'xs' ? 'w-2.5 h-2.5' : 'w-3 h-3'
+          } text-slate-400 dark:text-zinc-500 flex-shrink-0 transition-transform duration-150 ${
             isOpen ? 'rotate-180' : ''
           }`}
         />
@@ -238,7 +250,11 @@ export const BookingStatusSelect: React.FC<Props> = ({
 
       {/* Danh sách xổ xuống chuẩn Midnight Obsidian & Light SaaS: Đồng bộ 100% chấm tròn CSS */}
       {isOpen && (
-        <div className="absolute top-full left-0 mt-1 min-w-[130px] w-full z-50 bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-xl shadow-lg p-1 space-y-0.5 animate-fadeIn">
+        <div
+          className={`absolute top-full left-0 mt-1 ${
+            size === 'xs' ? 'min-w-[115px]' : 'min-w-[130px]'
+          } w-full z-50 bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-xl shadow-lg p-1 space-y-0.5 animate-fadeIn`}
+        >
           {STATUS_OPTIONS.map(opt => {
             const isSelected = opt.value === status;
             return (
@@ -246,7 +262,7 @@ export const BookingStatusSelect: React.FC<Props> = ({
                 key={opt.value}
                 type="button"
                 onClick={e => handleSelectOption(opt.value, e)}
-                className={`w-full flex items-center px-2 py-1.5 text-xs rounded-lg transition-colors text-left cursor-pointer ${
+                className={`w-full flex items-center px-2 py-1 text-xs rounded-lg transition-colors text-left cursor-pointer ${
                   isSelected
                     ? 'bg-orange-50 text-orange-700 dark:bg-orange-500/10 dark:text-orange-400 font-bold'
                     : 'text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 font-medium'

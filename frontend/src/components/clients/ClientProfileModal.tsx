@@ -3,6 +3,7 @@ import { CalendarEvent } from '../../types';
 import { STATUS_CONFIG } from '../dashboard/BookingStatusSelect';
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
 import { formatCurrencyVND, parseCurrencyVND } from '../../utils/currency';
+import { generateNewShowCode, formatShowCode } from '../../utils/showCode';
 import {
   X,
   Phone,
@@ -423,7 +424,14 @@ export const ClientProfileModal: React.FC<Props> = ({
     setIsSaving(true);
     try {
       let createdId = `ev-${Date.now()}`;
-      const quoteToken = `q-${Date.now().toString().slice(-6)}`;
+      // Sinh mã show chuẩn hóa theo Phương Án 3: [Viết Tắt Gói Chụp]-[YYMM]-[SốThứTự] (VD: PT-2611-01)
+      const quoteToken = generateNewShowCode({
+        category: newShootForm.sessionType,
+        sessionType: newShootForm.sessionType,
+        sessionTitle: cleanTitle,
+        eventDate: newShootForm.eventDate,
+        existingBookings: currentClient?.bookings || [],
+      });
 
       if (isSupabaseConfigured) {
         const { data: authData } = await supabase.auth.getUser();
@@ -1113,7 +1121,10 @@ export const ClientProfileModal: React.FC<Props> = ({
                         <>
                           <div className="flex items-start justify-between gap-2">
                             <div>
-                              <div className="flex items-center gap-2">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="font-mono text-xs font-bold px-2 py-0.5 rounded-md bg-orange-50 text-orange-700 dark:bg-orange-500/10 dark:text-orange-400 border border-orange-200/60 dark:border-orange-500/20">
+                                  #{formatShowCode(booking, currentClient.bookings)}
+                                </span>
                                 <span className="font-bold text-zinc-900 dark:text-zinc-100 text-sm">
                                   {booking.sessionTitle || (booking as any).session_title || booking.package_type || `Gói ${booking.sessionType}`}
                                 </span>

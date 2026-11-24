@@ -2,7 +2,7 @@ import { QuoteData, CalendarEvent } from '../types';
 
 export const MOCK_QUOTE: QuoteData = {
   id: 'quote-luxury-wedding-2026',
-  quoteToken: 'q-minh-thao-wedding',
+  quoteToken: 'WD-2610-01',
   studioName: 'MIRMIA STUDIO & ACADEMY',
   studioLogoText: 'MIRMIA',
   photographerName: 'Mirmia Creative Team (Lead Photographer)',

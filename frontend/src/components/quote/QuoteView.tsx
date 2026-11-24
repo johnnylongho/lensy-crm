@@ -17,6 +17,7 @@ import { QuoteData, SessionType, PackageItem, Studio } from '../../types';
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
 import { useWorkspace } from '../../context/WorkspaceContext';
 import { safeGetLocalStorage } from '../../lib/storageHelper';
+import { formatShowCode } from '../../utils/showCode';
 import {
   Phone,
   MessageCircle,
@@ -470,17 +471,45 @@ export const QuoteView: React.FC<Props> = ({
 
       try {
         if (isSupabaseConfigured) {
-          const { data, error } = await supabase
+          let matchedBooking: any = null;
+
+          // 1. Thử truy vấn chính xác theo quote_token
+          const { data: directData } = await supabase
             .from('bookings')
             .select('*')
             .eq('quote_token', token)
-            .single();
+            .maybeSingle();
 
-          if (error || !data) {
-            console.warn('Không tìm thấy booking với token:', token, error);
+          if (directData) {
+            matchedBooking = directData;
+          } else {
+            // 2. Thử truy vấn theo id
+            const { data: idData } = await supabase
+              .from('bookings')
+              .select('*')
+              .eq('id', token)
+              .maybeSingle();
+
+            if (idData) {
+              matchedBooking = idData;
+            } else {
+              // 3. Fallback: duyệt kiểm tra mã show chuẩn Phương Án 3
+              const { data: allB } = await supabase.from('bookings').select('*');
+              if (allB && allB.length > 0) {
+                matchedBooking = allB.find(
+                  b => formatShowCode(b, allB) === token || b.quote_token === token || b.id === token
+                );
+              }
+            }
+          }
+
+          if (!matchedBooking) {
+            console.warn('Không tìm thấy booking với token:', token);
             setIsNotFound(true);
             return;
           }
+
+          const data = matchedBooking;
 
           // 1. TRUY XUẤT THÔNG TIN STUDIO ĐANG SỞ HỮU BOOKING NÀY (DYNAMIC STUDIO PROFILE)
           let matchedStudio: Studio | null = null;

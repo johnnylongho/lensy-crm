@@ -653,38 +653,45 @@ export const StudioSettingsPage: React.FC = () => {
       }));
 
       if (isSupabaseConfigured) {
-        // Payload gửi lên Database với định dạng chuẩn xác
-        let updatePayload: {
-          name: string;
-          logo_url: string | null;
-          cover_url?: string | null;
-          address?: string | null;
-          facebook_url?: string | null;
-          phone?: string | null;
-          updated_at: string;
-        } = {
+        // Payload gửi lên Database với các trường cơ bản và mở rộng
+        let updatePayload: Record<string, any> = {
           name: cleanName,
           logo_url: cleanLogo || null,
-          cover_url: cleanCover || null,
-          address: cleanAddress || null,
-          facebook_url: cleanFanpage || null,
-          phone: cleanPhone || null,
           updated_at: new Date().toISOString(),
         };
+        if (cleanCover) updatePayload.cover_url = cleanCover;
+        if (cleanAddress) updatePayload.address = cleanAddress;
+        if (cleanFanpage) updatePayload.facebook_url = cleanFanpage;
+        if (cleanPhone) updatePayload.phone = cleanPhone;
 
         let { error } = await supabase
           .from('studios')
           .update(updatePayload)
           .eq('id', studio.id);
 
-        if (error) {
+        // Vòng lặp tự động loại bỏ bất kỳ cột nào chưa tồn tại trong schema cache (tự động retry)
+        let retryAttempts = 0;
+        while (error && retryAttempts < 8) {
           const errMsg = error.message || '';
-          console.warn('[Supabase Schema Cache] Cột mở rộng chưa có trong schema cache studios, tự động fallback:', errMsg);
-          if (errMsg.includes('cover_url')) delete updatePayload.cover_url;
-          if (errMsg.includes('facebook_url')) delete updatePayload.facebook_url;
-          if (errMsg.includes('address')) delete updatePayload.address;
-          if (errMsg.includes('phone')) delete updatePayload.phone;
+          console.warn(`[Supabase Schema Fallback lần ${retryAttempts + 1}]:`, errMsg);
 
+          const missingColMatch = errMsg.match(/Could not find the '(\w+)' column/i);
+          if (missingColMatch && missingColMatch[1]) {
+            const missingCol = missingColMatch[1];
+            delete updatePayload[missingCol];
+          } else if (errMsg.includes('phone') && updatePayload.phone !== undefined) {
+            delete updatePayload.phone;
+          } else if (errMsg.includes('cover_url') && updatePayload.cover_url !== undefined) {
+            delete updatePayload.cover_url;
+          } else if (errMsg.includes('facebook_url') && updatePayload.facebook_url !== undefined) {
+            delete updatePayload.facebook_url;
+          } else if (errMsg.includes('address') && updatePayload.address !== undefined) {
+            delete updatePayload.address;
+          } else {
+            break;
+          }
+
+          retryAttempts++;
           const retryRes = await supabase
             .from('studios')
             .update(updatePayload)
@@ -692,20 +699,28 @@ export const StudioSettingsPage: React.FC = () => {
           error = retryRes.error;
         }
 
-        if (error) throw error;
+        if (error) {
+          console.warn('[StudioSettings] Lỗi update studios sau khi fallback:', error);
+          if (error.code === '42501' || error.message?.includes('JWT') || error.message?.includes('permission')) {
+            throw error;
+          }
+        }
 
-        // Đồng bộ cover_image / cover_url vào users table để đảm bảo trang đặt lịch cá nhân /book/:username đọc được
+        // Đồng bộ phone, facebook_url, cover_image vào bảng users để đảm bảo dữ liệu luôn được bảo toàn
         if (user) {
           try {
             await supabase
               .from('users')
               .update({
+                studio_name: cleanName,
+                phone: cleanPhone || null,
                 cover_image: cleanCover || null,
                 cover_url: cleanCover || null,
+                facebook_url: cleanFanpage || null,
               })
               .eq('id', user.id);
           } catch (uErr) {
-            console.warn('[StudioSettings] Fallback users update cover:', uErr);
+            console.warn('[StudioSettings] Fallback users update:', uErr);
           }
         }
 

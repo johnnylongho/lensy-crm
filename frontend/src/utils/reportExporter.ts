@@ -8,6 +8,7 @@ import Papa from 'papaparse';
 import { saveAs } from 'file-saver';
 import { CalendarEvent, CrewAssignmentItem } from '../types';
 import { formatCurrencyVND } from './currency';
+import { formatShowCode } from './showCode';
 
 /**
  * Hàm tải file CSV an toàn với BOM UTF-8
@@ -37,7 +38,7 @@ export const exportBookingsToCsv = (
 
     return {
       'STT': idx + 1,
-      'Mã Lịch': b.id.substring(0, 8),
+      'Mã Show': formatShowCode(b, bookings),
       'Khách Hàng': b.clientName || 'N/A',
       'Số Điện Thoại': b.clientPhone ? `'${b.clientPhone}` : '',
       'Ngày Chụp': b.eventDate || '',
@@ -54,7 +55,7 @@ export const exportBookingsToCsv = (
       'Lợi Nhuận Ròng (VNĐ)': netProfit,
       'Thợ Chụp Chính': b.photographer?.full_name || 'Chưa gán',
       'Makeup Artist': b.makeup_artist?.full_name || 'Chưa gán',
-      'Mã Báo Giá': b.quoteToken || '',
+      'Mã Báo Giá': formatShowCode(b, bookings),
       'Ghi Chú': (b.notes || '').replace(/[\r\n]+/g, ' '),
     };
   });

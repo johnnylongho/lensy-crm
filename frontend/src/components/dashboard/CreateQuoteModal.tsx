@@ -26,6 +26,7 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import { formatCurrencyVND, parseCurrencyVND } from '../../utils/currency';
+import { generateNewShowCode } from '../../utils/showCode';
 
 interface Props {
   isOpen: boolean;
@@ -290,15 +291,14 @@ export const CreateQuoteModal: React.FC<Props> = ({
     setIsLoading(true);
     setErrorMessage('');
 
-    // Sinh quote token độc nhất
-    const cleanClientCode = clientName
-      .toLowerCase()
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .replace(/[^a-z0-9]/g, '-')
-      .replace(/-+/g, '-')
-      .slice(0, 16);
-    const quoteToken = `q-${cleanClientCode}-${Date.now().toString().slice(-5)}`;
+    // Sinh mã show chuẩn hóa theo Phương Án 3: [Viết Tắt Gói Chụp]-[YYMM]-[SốThứTự] (VD: PT-2611-01)
+    const quoteToken = generateNewShowCode({
+      category: sessionType,
+      sessionType: sessionType,
+      sessionTitle: sessionTitle,
+      eventDate: eventDate,
+      existingBookings: existingEvents || [],
+    });
 
     // Tạo chuỗi ghi chú kèm danh sách thiết bị để hỗ trợ Conflict Scanner
     const gearNames = selectedGears

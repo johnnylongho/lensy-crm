@@ -60,6 +60,7 @@ import { ModernMetricCards } from './ModernMetricCards';
 import { StudioIntelligenceRail } from './StudioIntelligenceRail';
 import { FinancialAnalyticsView } from './FinancialAnalyticsView';
 import { ShowsTableView } from './ShowsTableView';
+import { StudioSetupChecklist } from './StudioSetupChecklist';
 import { VietQRDepositModal } from '../modals/VietQRDepositModal';
 
 interface Props {
@@ -472,6 +473,9 @@ export const ClayStudioDashboard: React.FC<Props> = ({
           </span>
         </div>
       </div>
+
+      {/* Checklist hướng dẫn 4 bước thiết lập Studio cho Quản lý mới */}
+      <StudioSetupChecklist />
 
       {/* ===================================================================== */}
       {/* 2. MODERN METRIC CARDS (4 THẺ KPI NỔI VỚI MICRO-SPARKLINES)          */}

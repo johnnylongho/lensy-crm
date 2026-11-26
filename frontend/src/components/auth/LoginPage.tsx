@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useAuth, AccountType } from '../../context/AuthContext';
+import { useWorkspace } from '../../context/WorkspaceContext';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
 import {
   Mail,
@@ -10,7 +11,6 @@ import {
   EyeOff,
   Sparkles,
   Camera,
-  Users,
   Building2,
   AlertCircle,
   CheckCircle2,
@@ -19,7 +19,8 @@ import {
 import { ThemeToggle } from '../common/ThemeToggle';
 
 export const LoginPage: React.FC = () => {
-  const { signIn, signUp } = useAuth();
+  const { signIn, signUp, resetPasswordForEmail, updatePassword, isPasswordRecovery } = useAuth();
+  const { refreshWorkspace } = useWorkspace();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -27,19 +28,37 @@ export const LoginPage: React.FC = () => {
   const from = (location.state as any)?.from?.pathname || '/dashboard';
 
   const queryMode = new URLSearchParams(location.search).get('mode');
-  const [mode, setMode] = useState<'login' | 'signup'>(queryMode === 'signup' ? 'signup' : 'login');
+  const isRecoveryRoute =
+    location.pathname === '/reset-password' ||
+    isPasswordRecovery ||
+    location.hash.includes('type=recovery');
+
+  const [mode, setMode] = useState<'login' | 'signup' | 'forgot' | 'reset'>(
+    isRecoveryRoute ? 'reset' : queryMode === 'signup' ? 'signup' : queryMode === 'forgot' ? 'forgot' : 'login'
+  );
 
   React.useEffect(() => {
+    if (
+      location.pathname === '/reset-password' ||
+      isPasswordRecovery ||
+      location.hash.includes('type=recovery')
+    ) {
+      setMode('reset');
+      return;
+    }
     const params = new URLSearchParams(location.search);
     if (params.get('mode') === 'signup') {
       setMode('signup');
     } else if (params.get('mode') === 'login') {
       setMode('login');
+    } else if (params.get('mode') === 'forgot') {
+      setMode('forgot');
     }
-  }, [location.search]);
+  }, [location.search, location.pathname, location.hash, isPasswordRecovery]);
 
   const [email, setEmail] = useState<string>('');
   const [password, setPassword] = useState<string>('');
+  const [confirmPassword, setConfirmPassword] = useState<string>('');
   const [fullName, setFullName] = useState<string>('');
   const [studioName, setStudioName] = useState<string>('');
   const [accountType, setAccountType] = useState<AccountType>('freelancer');
@@ -52,6 +71,57 @@ export const LoginPage: React.FC = () => {
     e.preventDefault();
     setErrorMessage(null);
     setSuccessMessage(null);
+
+    if (mode === 'forgot') {
+      if (!email.trim()) {
+        setErrorMessage('Vui lòng nhập địa chỉ Email đã đăng ký để nhận link đặt lại mật khẩu.');
+        return;
+      }
+      setIsLoading(true);
+      try {
+        const { error } = await resetPasswordForEmail(email.trim());
+        if (error) {
+          setErrorMessage(error.message || 'Không thể gửi email khôi phục mật khẩu.');
+          return;
+        }
+        setSuccessMessage(
+          `Đã gửi hướng dẫn đặt lại mật khẩu tới ${email.trim()}. Vui lòng kiểm tra Hộp thư đến (hoặc mục Spam/Quảng cáo) và nhấn vào link xác nhận.`
+        );
+      } catch (err: any) {
+        setErrorMessage(err.message || 'Đã có lỗi xảy ra. Vui lòng thử lại.');
+      } finally {
+        setIsLoading(false);
+      }
+      return;
+    }
+
+    if (mode === 'reset') {
+      if (!password || password.length < 6) {
+        setErrorMessage('Mật khẩu mới phải có ít nhất 6 ký tự.');
+        return;
+      }
+      if (password !== confirmPassword) {
+        setErrorMessage('Mật khẩu xác nhận không khớp. Vui lòng kiểm tra lại.');
+        return;
+      }
+      setIsLoading(true);
+      try {
+        const { error } = await updatePassword(password);
+        if (error) {
+          setErrorMessage(error.message || 'Không thể cập nhật mật khẩu mới. Link khôi phục có thể đã hết hạn.');
+          return;
+        }
+        setSuccessMessage('Đặt lại mật khẩu mới thành công! Đang chuyển hướng vào Dashboard...');
+        setTimeout(() => {
+          navigate('/dashboard', { replace: true });
+        }, 1000);
+      } catch (err: any) {
+        setErrorMessage(err.message || 'Đã có lỗi xảy ra. Vui lòng thử lại.');
+      } finally {
+        setIsLoading(false);
+      }
+      return;
+    }
 
     if (!email || !password) {
       setErrorMessage('Vui lòng điền đầy đủ Email và Mật khẩu.');
@@ -92,10 +162,15 @@ export const LoginPage: React.FC = () => {
             'Đăng ký thành công! Nếu hệ thống yêu cầu xác nhận email, vui lòng kiểm tra hộp thư đến để kích hoạt tài khoản.'
           );
         } else {
-          setSuccessMessage('Đăng ký tài khoản thành công! Đang chuyển hướng thiết lập vai trò...');
+          await refreshWorkspace();
+          setSuccessMessage(
+            accountType === 'studio_admin'
+              ? 'Khởi tạo không gian Quản lý Studio thành công! Đang vào Dashboard...'
+              : 'Tạo tài khoản Thợ ảnh / Ekip thành công! Đang vào Dashboard...'
+          );
           setTimeout(() => {
-            navigate('/onboarding', { replace: true });
-          }, 800);
+            navigate('/dashboard', { replace: true });
+          }, 700);
         }
       }
     } catch (err: any) {
@@ -216,15 +291,15 @@ export const LoginPage: React.FC = () => {
         <form onSubmit={handleSubmit} className="space-y-4 text-xs">
           {mode === 'signup' && (
             <>
-              {/* PHÂN LOẠI 3 NHÓM TÀI KHOẢN */}
+              {/* PHÂN LOẠI 2 NHÓM TÀI KHOẢN GỌN NHẸ (PHƯƠNG ÁN 1) */}
               <div className="space-y-2">
-                <label className="font-bold text-slate-700 dark:text-slate-300 block">Chọn Phân Loại Tài Khoản:</label>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  {/* Freelancer */}
+                <label className="font-bold text-slate-700 dark:text-slate-300 block">Chọn Vai Trò Sử Dụng:</label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {/* Thợ ảnh / Ekip (Freelancer gốc -> Nhập mã mời để lên Thành Viên Studio) */}
                   <button
                     type="button"
                     onClick={() => setAccountType('freelancer')}
-                    className={`p-3 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
+                    className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
                       accountType === 'freelancer'
                         ? 'bg-amber-500/15 border-amber-500 text-slate-900 dark:text-white shadow-sm ring-1 ring-amber-500/40'
                         : 'bg-slate-100/80 dark:bg-black/30 border-slate-200/90 dark:border-white/10 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:border-[#df8653]/40'
@@ -233,38 +308,14 @@ export const LoginPage: React.FC = () => {
                     <div>
                       <div className="font-bold text-xs flex items-center gap-1.5 text-amber-600 dark:text-amber-400">
                         <Camera className="w-3.5 h-3.5" />
-                        <span>Freelancer</span>
+                        <span>Thợ Ảnh / Ekip</span>
                       </div>
-                      <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 leading-tight">
-                        Thợ ảnh tự do: Lịch cá nhân, CRM khách & dòng tiền thực thu
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1.5 leading-relaxed">
+                        Thợ ảnh tự do hoặc Ekip cộng tác: Lịch cá nhân, CRM & dòng tiền. Nhập Mã mời trong Cài đặt để gia nhập Studio.
                       </p>
                     </div>
-                    <span className="text-[9px] font-semibold text-amber-600 dark:text-amber-500/80 mt-2 block">
-                      Giao diện solo
-                    </span>
-                  </button>
-
-                  {/* Thành viên studio */}
-                  <button
-                    type="button"
-                    onClick={() => setAccountType('studio_member')}
-                    className={`p-3 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
-                      accountType === 'studio_member'
-                        ? 'bg-emerald-500/15 border-emerald-500 text-slate-900 dark:text-white shadow-sm ring-1 ring-emerald-500/40'
-                        : 'bg-slate-100/80 dark:bg-black/30 border-slate-200/90 dark:border-white/10 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:border-[#df8653]/40'
-                    }`}
-                  >
-                    <div>
-                      <div className="font-bold text-xs flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
-                        <Users className="w-3.5 h-3.5" />
-                        <span>Thành Viên</span>
-                      </div>
-                      <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 leading-tight">
-                        Ekip Studio: Nhận ca phân công, mượn máy, cập nhật show
-                      </p>
-                    </div>
-                    <span className="text-[9px] font-semibold text-emerald-600 dark:text-emerald-500/80 mt-2 block">
-                      Giao diện tác chiến
+                    <span className="text-[9px] font-semibold text-amber-600 dark:text-amber-500/80 mt-2.5 block">
+                      Solo • Gia nhập Studio bằng mã mời
                     </span>
                   </button>
 
@@ -272,7 +323,7 @@ export const LoginPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setAccountType('studio_admin')}
-                    className={`p-3 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
+                    className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
                       accountType === 'studio_admin'
                         ? 'bg-orange-500/15 border-[#df8653] text-slate-900 dark:text-white shadow-sm ring-1 ring-orange-500/40'
                         : 'bg-slate-100/80 dark:bg-black/30 border-slate-200/90 dark:border-white/10 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:border-[#df8653]/40'
@@ -283,12 +334,12 @@ export const LoginPage: React.FC = () => {
                         <Building2 className="w-3.5 h-3.5" />
                         <span>Quản Lý Studio</span>
                       </div>
-                      <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 leading-tight">
-                        Chủ studio: Toàn quyền doanh thu, kho máy, phân ekip
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1.5 leading-relaxed">
+                        Chủ Studio: Khởi tạo không gian Studio ngay, toàn quyền doanh thu, kho máy, gói chụp, bảng lương & duyệt ekip.
                       </p>
                     </div>
-                    <span className="text-[9px] font-semibold text-[#df8653] mt-2 block">
-                      Toàn quyền quản trị
+                    <span className="text-[9px] font-semibold text-[#df8653] mt-2.5 block">
+                      Toàn quyền quản trị Studio
                     </span>
                   </button>
                 </div>
@@ -297,11 +348,9 @@ export const LoginPage: React.FC = () => {
               {/* Tên họ người dùng */}
               <div className="space-y-1.5">
                 <label className="font-bold text-slate-700 dark:text-slate-300 block">
-                  {accountType === 'freelancer'
-                    ? 'Họ Tên Thợ Ảnh / Nghệ Danh:'
-                    : accountType === 'studio_member'
-                    ? 'Họ Tên Thành Viên Ekip:'
-                    : 'Họ Tên Quản Lý / Chủ Studio:'}
+                  {accountType === 'studio_admin'
+                    ? 'Họ Tên Quản Lý / Chủ Studio:'
+                    : 'Họ Tên Thợ Ảnh / Nghệ Danh:'}
                 </label>
                 <div className="relative">
                   <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -311,24 +360,20 @@ export const LoginPage: React.FC = () => {
                     value={fullName}
                     onChange={e => setFullName(e.target.value)}
                     placeholder={
-                      accountType === 'freelancer'
-                        ? 'Ví dụ: Hoàng Long Photography'
-                        : accountType === 'studio_member'
-                        ? 'Ví dụ: Nguyễn Văn Hưng (Photographer)'
-                        : 'Ví dụ: Lê Hoàng Sang'
+                      accountType === 'studio_admin'
+                        ? 'Ví dụ: Lê Hoàng Sang'
+                        : 'Ví dụ: Hoàng Long Photography'
                     }
                     className="w-full pl-10 pr-4 py-2.5 rounded-2xl bg-slate-100/90 dark:bg-black/40 border border-slate-200/90 dark:border-white/10 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[#df8653]/30 focus:border-[#df8653] transition-all text-xs sm:text-sm min-h-[44px]"
                   />
                 </div>
               </div>
 
-              {/* Tên Studio (cho studio_admin hoặc studio_member) */}
-              {(accountType === 'studio_admin' || accountType === 'studio_member') && (
+              {/* Tên Studio (chỉ cho studio_admin) */}
+              {accountType === 'studio_admin' && (
                 <div className="space-y-1.5 animate-fadeIn">
                   <label className="font-bold text-slate-700 dark:text-slate-300 block">
-                    {accountType === 'studio_admin'
-                      ? 'Tên Studio / Doanh Nghiệp Bạn Quản Lý:'
-                      : 'Tên Studio Đang Làm Việc / Cộng Tác:'}
+                    Tên Studio / Doanh Nghiệp Bạn Quản Lý:
                   </label>
                   <div className="relative">
                     <Building2 className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -341,52 +386,110 @@ export const LoginPage: React.FC = () => {
                       className="w-full pl-10 pr-4 py-2.5 rounded-2xl bg-slate-100/90 dark:bg-black/40 border border-slate-200/90 dark:border-white/10 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[#df8653]/30 focus:border-[#df8653] transition-all text-xs sm:text-sm min-h-[44px]"
                     />
                   </div>
+                  <p className="text-[10px] text-slate-400 dark:text-slate-500 pl-1">
+                    Các thông tin chi tiết (địa chỉ, hotline, ảnh bìa, gói chụp, nhân sự) sẽ được thiết lập tiếp trong trang Quản trị Studio.
+                  </p>
                 </div>
               )}
             </>
           )}
 
-          <div className="space-y-1.5">
-            <label className="font-bold text-slate-700 dark:text-slate-300 block">Địa Chỉ Email:</label>
-            <div className="relative">
-              <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={e => setEmail(e.target.value)}
-                placeholder="photographer@lensy.vn"
-                className="w-full pl-10 pr-4 py-2.5 rounded-2xl bg-slate-100/90 dark:bg-black/40 border border-slate-200/90 dark:border-white/10 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[#df8653]/30 focus:border-[#df8653] transition-all text-xs sm:text-sm min-h-[44px]"
-              />
+          {mode !== 'forgot' && mode !== 'reset' && (
+            <div className="space-y-1.5">
+              <label className="font-bold text-slate-700 dark:text-slate-300 block">Địa Chỉ Email:</label>
+              <div className="relative">
+                <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="email"
+                  required
+                  value={email}
+                  onChange={e => setEmail(e.target.value)}
+                  placeholder="photographer@lensy.vn"
+                  className="w-full pl-10 pr-4 py-2.5 rounded-2xl bg-slate-100/90 dark:bg-black/40 border border-slate-200/90 dark:border-white/10 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[#df8653]/30 focus:border-[#df8653] transition-all text-xs sm:text-sm min-h-[44px]"
+                />
+              </div>
             </div>
-          </div>
+          )}
 
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <label className="font-bold text-slate-700 dark:text-slate-300 block">Mật Khẩu:</label>
-              {mode === 'login' && (
-                <span className="text-[10px] text-slate-400 cursor-not-allowed">Quên mật khẩu?</span>
-              )}
+          {mode === 'forgot' && (
+            <div className="space-y-3 animate-fadeIn">
+              <div className="p-3 rounded-2xl bg-orange-50/70 dark:bg-orange-500/10 border border-orange-200/80 dark:border-orange-500/20 text-[11px] text-slate-700 dark:text-slate-300 leading-relaxed">
+                Nhập địa chỉ Email bạn đã dùng để đăng ký tài khoản Lensy. Hệ thống sẽ gửi đường dẫn để bạn tạo mật khẩu mới.
+              </div>
+              <div className="space-y-1.5">
+                <label className="font-bold text-slate-700 dark:text-slate-300 block">Địa Chỉ Email Khôi Phục:</label>
+                <div className="relative">
+                  <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="email"
+                    required
+                    value={email}
+                    onChange={e => setEmail(e.target.value)}
+                    placeholder="photographer@lensy.vn"
+                    className="w-full pl-10 pr-4 py-2.5 rounded-2xl bg-slate-100/90 dark:bg-black/40 border border-slate-200/90 dark:border-white/10 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[#df8653]/30 focus:border-[#df8653] transition-all text-xs sm:text-sm min-h-[44px]"
+                  />
+                </div>
+              </div>
             </div>
-            <div className="relative">
-              <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type={showPassword ? 'text' : 'password'}
-                required
-                value={password}
-                onChange={e => setPassword(e.target.value)}
-                placeholder="Tối thiểu 6 ký tự"
-                className="w-full pl-10 pr-10 py-2.5 rounded-2xl bg-slate-100/90 dark:bg-black/40 border border-slate-200/90 dark:border-white/10 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[#df8653]/30 focus:border-[#df8653] transition-all text-xs sm:text-sm font-mono min-h-[44px]"
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-colors cursor-pointer p-1"
-              >
-                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-              </button>
+          )}
+
+          {mode !== 'forgot' && (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <label className="font-bold text-slate-700 dark:text-slate-300 block">
+                  {mode === 'reset' ? 'Mật Khẩu Mới:' : 'Mật Khẩu:'}
+                </label>
+                {mode === 'login' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode('forgot');
+                      setErrorMessage(null);
+                      setSuccessMessage(null);
+                    }}
+                    className="text-[11px] font-semibold text-[#df8653] hover:text-orange-600 transition-colors cursor-pointer"
+                  >
+                    Quên mật khẩu?
+                  </button>
+                )}
+              </div>
+              <div className="relative">
+                <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  value={password}
+                  onChange={e => setPassword(e.target.value)}
+                  placeholder="Tối thiểu 6 ký tự"
+                  className="w-full pl-10 pr-10 py-2.5 rounded-2xl bg-slate-100/90 dark:bg-black/40 border border-slate-200/90 dark:border-white/10 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[#df8653]/30 focus:border-[#df8653] transition-all text-xs sm:text-sm font-mono min-h-[44px]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-colors cursor-pointer p-1"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
             </div>
-          </div>
+          )}
+
+          {mode === 'reset' && (
+            <div className="space-y-1.5 animate-fadeIn">
+              <label className="font-bold text-slate-700 dark:text-slate-300 block">Xác Nhận Mật Khẩu Mới:</label>
+              <div className="relative">
+                <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  value={confirmPassword}
+                  onChange={e => setConfirmPassword(e.target.value)}
+                  placeholder="Nhập lại mật khẩu mới"
+                  className="w-full pl-10 pr-10 py-2.5 rounded-2xl bg-slate-100/90 dark:bg-black/40 border border-slate-200/90 dark:border-white/10 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[#df8653]/30 focus:border-[#df8653] transition-all text-xs sm:text-sm font-mono min-h-[44px]"
+                />
+              </div>
+            </div>
+          )}
 
           {/* Submit Button */}
           <button
@@ -404,11 +507,13 @@ export const LoginPage: React.FC = () => {
                 <span>
                   {mode === 'login'
                     ? 'ĐĂNG NHẬP VÀO DASHBOARD'
-                    : accountType === 'freelancer'
-                    ? 'TẠO TÀI KHOẢN FREELANCER'
-                    : accountType === 'studio_member'
-                    ? 'GIA NHẬP VỚI VAI TRÒ THÀNH VIÊN'
-                    : 'KHỞI TẠO TÀI KHOẢN QUẢN LÝ STUDIO'}
+                    : mode === 'forgot'
+                    ? 'GỬI LINK KHÔI PHỤC MẬT KHẨU'
+                    : mode === 'reset'
+                    ? 'CẬP NHẬT MẬT KHẨU MỚI'
+                    : accountType === 'studio_admin'
+                    ? 'KHỞI TẠO TÀI KHOẢN QUẢN LÝ STUDIO'
+                    : 'TẠO TÀI KHOẢN THỢ ẢNH / EKIP'}
                 </span>
                 <ArrowRight className="w-4 h-4" />
               </>
@@ -419,16 +524,21 @@ export const LoginPage: React.FC = () => {
         {/* Demo Fast Track */}
         <div className="pt-2 border-t border-slate-200/80 dark:border-slate-800/80 text-center space-y-2">
           <p className="text-[11px] text-slate-500">
-            {mode === 'login' ? 'Chưa có tài khoản?' : 'Đã có tài khoản?'}
+            {mode === 'forgot' || mode === 'reset'
+              ? 'Nhớ lại mật khẩu rồi?'
+              : mode === 'login'
+              ? 'Chưa có tài khoản?'
+              : 'Đã có tài khoản?'}
             <button
               type="button"
               onClick={() => {
                 setMode(mode === 'login' ? 'signup' : 'login');
                 setErrorMessage(null);
+                setSuccessMessage(null);
               }}
               className="text-[#df8653] hover:text-orange-500 font-bold ml-1 transition-colors cursor-pointer"
             >
-              {mode === 'login' ? 'Đăng ký ngay' : 'Đăng nhập tại đây'}
+              {mode === 'login' ? 'Đăng ký ngay' : 'Quay lại Đăng nhập'}
             </button>
           </p>
 

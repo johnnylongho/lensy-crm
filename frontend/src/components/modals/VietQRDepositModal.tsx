@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { CalendarEvent } from '../../types';
 import { useWorkspace } from '../../context/WorkspaceContext';
-import { generateVietQRUrl } from '../../utils/vietqr';
+import { generateVietQRUrl, resolveBankId } from '../../utils/vietqr';
 import { formatVND } from '../../utils/finance';
 import { formatShowCode } from '../../utils/showCode';
 
@@ -61,7 +61,7 @@ export const VietQRDepositModal: React.FC<VietQRDepositModalProps> = ({
   const transferMemo = `COC BG ${bookingCode} ${phoneTail}`;
 
   const qrImageUrl = generateVietQRUrl({
-    bankId: bankName.includes('MB') ? 'MB' : bankName.includes('VCB') || bankName.includes('Vietcom') ? 'VCB' : bankName.includes('Techcom') ? 'TCB' : 'MB',
+    bankId: resolveBankId(bankName),
     accountNo: bankAccount,
     accountName: bankAccountName,
     amount: payAmount,

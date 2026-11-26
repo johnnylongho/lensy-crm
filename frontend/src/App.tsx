@@ -72,6 +72,7 @@ export function App() {
 
             {/* Trang đăng nhập / đăng ký */}
             <Route path="/login" element={<LoginPage />} />
+            <Route path="/reset-password" element={<LoginPage />} />
 
             {/* Luồng Onboarding Khởi tạo vai trò (RBAC) */}
             <Route

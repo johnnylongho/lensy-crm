@@ -152,14 +152,79 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           resolvedType = isAdmin ? 'studio_admin' : 'studio_member';
           resolvedRole = isAdmin ? 'manager' : 'member';
         }
-        // ƯU TIÊN 3: Dựa trên cột account_type thực tế trong bảng users
-        else if (dbUser?.account_type) {
-          if (dbUser.account_type === 'studio_admin') {
-            resolvedType = 'studio_admin';
-            resolvedRole = 'manager';
-            resolvedIsAdmin = true;
-            resolvedIsOwner = true;
-          } else if (dbUser.account_type === 'studio_member') {
+        // ƯU TIÊN 3: Dựa trên cột account_type thực tế hoặc metadata -> Tự động khởi tạo Studio nháp cho Quản lý mới
+        else if (dbUser?.account_type === 'studio_admin' || resolvedType === 'studio_admin') {
+          resolvedType = 'studio_admin';
+          resolvedRole = 'manager';
+          resolvedStudioRole = 'admin';
+          resolvedIsAdmin = true;
+          resolvedIsOwner = true;
+
+          // Tự động khởi tạo bản ghi Studio mặc định nếu Quản lý Studio mới đăng ký chưa có Studio trong DB
+          try {
+            const defaultStudioName =
+              (user.user_metadata?.studio_name as string)?.trim() ||
+              `${user.user_metadata?.full_name || 'Lensy'} Studio`;
+            const slugPrefix = defaultStudioName
+              .normalize('NFD')
+              .replace(/[\u0300-\u036f]/g, '')
+              .replace(/[^a-zA-Z0-9]/g, '')
+              .toUpperCase()
+              .slice(0, 6) || 'LENSY';
+            const generatedInviteCode = `${slugPrefix}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
+
+            let { data: newStudio, error: createStudioErr } = await supabase
+              .from('studios')
+              .insert({
+                name: defaultStudioName,
+                owner_id: user.id,
+                invite_code: generatedInviteCode,
+                tier: 'standard',
+                verified_status: false,
+              })
+              .select()
+              .single();
+
+            // Fallback nếu DB chưa có cột invite_code
+            if (
+              createStudioErr &&
+              (createStudioErr.message?.includes('invite_code') ||
+                createStudioErr.message?.includes('does not exist'))
+            ) {
+              const fallbackRes = await supabase
+                .from('studios')
+                .insert({
+                  name: defaultStudioName,
+                  owner_id: user.id,
+                  tier: 'standard',
+                  verified_status: false,
+                })
+                .select()
+                .single();
+              newStudio = fallbackRes.data;
+              createStudioErr = fallbackRes.error;
+            }
+
+            if (!createStudioErr && newStudio) {
+              resolvedStudio = newStudio as Studio;
+              resolvedUserStudios = [resolvedStudio];
+
+              await supabase
+                .from('users')
+                .update({
+                  role: 'manager',
+                  account_type: 'studio_admin',
+                  studio_id: newStudio.id,
+                  studio_name: defaultStudioName,
+                  updated_at: new Date().toISOString(),
+                })
+                .eq('id', user.id);
+            }
+          } catch (provisionErr) {
+            console.warn('[WorkspaceContext] Không thể tự động khởi tạo Studio mặc định:', provisionErr);
+          }
+        } else if (dbUser?.account_type) {
+          if (dbUser.account_type === 'studio_member') {
             resolvedType = 'studio_member';
             resolvedRole = 'member';
             resolvedIsAdmin = false;

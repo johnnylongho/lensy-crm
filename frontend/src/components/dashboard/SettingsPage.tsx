@@ -36,23 +36,9 @@ import {
   Send,
 } from 'lucide-react';
 
-// Danh sách gợi ý các ngân hàng phổ biến tại Việt Nam
-const POPULAR_BANKS = [
-  'MB Bank (Quân Đội)',
-  'Vietcombank',
-  'Techcombank',
-  'ACB (Á Châu)',
-  'TPBank (Tiên Phong)',
-  'VPBank (Việt Nam Thịnh Vượng)',
-  'BIDV',
-  'VietinBank',
-  'Sacombank',
-  'VIB (Quốc Tế)',
-  'HDBank',
-  'MSB (Hàng Hải)',
-  'OCB (Phương Đông)',
-  'SeABank',
-];
+import { POPULAR_VIETNAMESE_BANKS } from '../../utils/vietqr';
+
+const POPULAR_BANKS = POPULAR_VIETNAMESE_BANKS.map(b => b.name);
 
 export const SettingsPage: React.FC = () => {
   const { user } = useAuth();
@@ -111,7 +97,7 @@ export const SettingsPage: React.FC = () => {
   const [isVerified, setIsVerified] = useState(false);
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
   const avatarInputRef = useRef<HTMLInputElement>(null);
-  const [bankName, setBankName] = useState('MB Bank');
+  const [bankName, setBankName] = useState('MB Bank (Quân Đội)');
   const [bankAccountNumber, setBankAccountNumber] = useState('');
   const [bankAccountName, setBankAccountName] = useState('');
 
@@ -168,14 +154,21 @@ export const SettingsPage: React.FC = () => {
           const resolvedRole: UserRole = resolveActualUserRole(resolvedType);
           setUserRole(resolvedRole);
           setAccountType(resolvedType);
-          setStudioName(data.studio_name || '');
-          setUsername(data.username || '');
-          setFullName(data.full_name || '');
+          const emailFallbackSlug = (user.email ? user.email.split('@')[0] : '')
+            .toLowerCase()
+            .replace(/[^a-z0-9-]/g, '');
+          setStudioName(data.studio_name || (user.user_metadata?.studio_name as string) || '');
+          setUsername(data.username || (user.user_metadata?.username as string) || emailFallbackSlug);
+          setFullName(data.full_name || (user.user_metadata?.full_name as string) || '');
           setPhone(data.phone || '');
           setAvatarUrl(data.avatar_url || '');
           setFacebookUrl(data.facebook_url || '');
           setIsVerified(Boolean(data.is_verified));
-          setBankName(data.bank_name || 'MB Bank');
+          setBankName(
+            data.bank_name === 'MB Bank' || data.bank_name === 'MBBank'
+              ? 'MB Bank (Quân Đội)'
+              : data.bank_name || 'MB Bank (Quân Đội)'
+          );
           setBankAccountNumber(data.bank_account_number || '');
           setBankAccountName(data.bank_account_name || '');
 
@@ -215,6 +208,18 @@ export const SettingsPage: React.FC = () => {
           } else {
             setCurrentMembership(null);
           }
+        } else {
+          // User mới chưa có bản ghi trong bảng users -> nạp từ auth metadata & email
+          const emailFallbackSlug = (user.email ? user.email.split('@')[0] : 'user')
+            .toLowerCase()
+            .replace(/[^a-z0-9-]/g, '');
+          const resolvedType = resolveActualAccountType();
+          setUserRole(resolveActualUserRole(resolvedType));
+          setAccountType(resolvedType);
+          setFullName((user.user_metadata?.full_name as string) || '');
+          setUsername((user.user_metadata?.username as string) || emailFallbackSlug);
+          setStudioName((user.user_metadata?.studio_name as string) || '');
+          setPhone((user.user_metadata?.phone as string) || '');
         }
       } else {
         // Demo fallback
@@ -386,19 +391,34 @@ export const SettingsPage: React.FC = () => {
 
     setIsJoiningStudio(true);
     const cleanCode = studioSearchQuery.trim();
+    const cleanCodeUpper = cleanCode.toUpperCase();
 
     try {
       if (isSupabaseConfigured && user) {
-        // Tìm studio theo invite_code, slug hoặc id
+        // Tìm studio theo invite_code (không phân biệt hoa thường), slug hoặc id (có fallback nếu DB chưa có cột invite_code)
+        let targetStudio: any = null;
         const { data: foundStudios, error } = await supabase
           .from('studios')
           .select('*')
-          .or(`invite_code.eq.${cleanCode},slug.eq.${cleanCode}`)
+          .or(`invite_code.eq.${cleanCodeUpper},invite_code.eq.${cleanCode},slug.eq.${cleanCode}`)
           .limit(1);
 
-        if (error) throw error;
-
-        let targetStudio = foundStudios && foundStudios.length > 0 ? foundStudios[0] : null;
+        if (error) {
+          // Fallback nếu bảng studios chưa chạy SQL thêm cột invite_code / slug
+          if (error.message?.includes('does not exist') || error.message?.includes('schema cache')) {
+            const { data: fallbackByName, error: fallbackErr } = await supabase
+              .from('studios')
+              .select('*')
+              .ilike('name', `%${cleanCode}%`)
+              .limit(1);
+            if (fallbackErr) throw fallbackErr;
+            targetStudio = fallbackByName && fallbackByName.length > 0 ? fallbackByName[0] : null;
+          } else {
+            throw error;
+          }
+        } else {
+          targetStudio = foundStudios && foundStudios.length > 0 ? foundStudios[0] : null;
+        }
 
         if (!targetStudio && cleanCode.length === 36) {
           const { data: byId } = await supabase
@@ -852,7 +872,7 @@ export const SettingsPage: React.FC = () => {
         </p>
 
         <Link
-          to={`/book/${username || 'johnnylongho'}`}
+          to={`/book/${username || (user?.email ? user.email.split('@')[0].toLowerCase().replace(/[^a-z0-9-]/g, '') : 'user')}`}
           target="_blank"
           rel="noreferrer"
           className="px-3.5 py-2 rounded-xl bg-white/60 dark:bg-white/5 hover:bg-white/80 dark:hover:bg-white/10 backdrop-blur-xl border border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-200 text-xs font-bold flex items-center gap-1.5 transition-all shadow-sm shrink-0"
@@ -1194,9 +1214,9 @@ export const SettingsPage: React.FC = () => {
           )}
 
           {/* ==================================================================== */}
-          {/* KỊCH BẢN 2: THUỘC MỘT STUDIO (Tìm kiếm Studio & Gửi Request Bắt Tay) */}
+          {/* KỊCH BẢN 2: GIA NHẬP / THUỘC MỘT STUDIO (Tìm bằng Mã mời & Bắt Tay Kép) */}
           {/* ==================================================================== */}
-          {accountType === 'studio_member' && (
+          {(accountType === 'studio_member' || accountType === 'freelancer') && (
             <div className="p-4 rounded-2xl bg-blue-500/5 border border-blue-500/20 space-y-4 animate-fadeIn">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2 text-xs font-bold text-blue-400">
@@ -1483,7 +1503,7 @@ export const SettingsPage: React.FC = () => {
                 required
                 value={fullName}
                 onChange={e => setFullName(e.target.value)}
-                placeholder="VD: Johnny Long Hồ"
+                placeholder="VD: Nguyễn Minh Anh"
                 className="w-full px-3.5 py-2.5 rounded-xl bg-slate-100/90 dark:bg-black/40 border border-slate-200 dark:border-white/10 focus:border-amber-400 focus:ring-1 focus:ring-amber-400 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-600 transition-all outline-none font-medium"
               />
             </div>
@@ -1500,12 +1520,12 @@ export const SettingsPage: React.FC = () => {
                   required
                   value={username}
                   onChange={e => setUsername(e.target.value.toLowerCase().replace(/\s+/g, '-'))}
-                  placeholder="VD: johnnylongho"
+                  placeholder="VD: minhanh-photo"
                   className="w-full px-3.5 py-2.5 rounded-xl bg-slate-100/90 dark:bg-black/40 border border-slate-200 dark:border-white/10 focus:border-amber-400 focus:ring-1 focus:ring-amber-400 text-xs font-mono text-amber-600 dark:text-amber-300 placeholder-slate-400 dark:placeholder-slate-600 transition-all outline-none"
                 />
               </div>
               <p className="text-[10px] text-slate-400 dark:text-slate-500">
-                Chỉ gồm chữ thường, số, dấu gạch nối (ví dụ: <code className="text-amber-500 dark:text-amber-400/80">johnnylongho</code>)
+                Chỉ gồm chữ thường, số, dấu gạch nối (ví dụ: <code className="text-amber-500 dark:text-amber-400/80">minhanh-photo</code>)
               </p>
             </div>
 
@@ -1520,7 +1540,7 @@ export const SettingsPage: React.FC = () => {
                 required
                 value={phone}
                 onChange={e => setPhone(e.target.value)}
-                placeholder="VD: 0901234567"
+                placeholder="VD: 09xx xxx xxx"
                 className="w-full px-3.5 py-2.5 rounded-xl bg-slate-100/90 dark:bg-black/40 border border-slate-200 dark:border-white/10 focus:border-amber-400 focus:ring-1 focus:ring-amber-400 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-600 transition-all outline-none font-medium"
               />
             </div>
@@ -1580,26 +1600,43 @@ export const SettingsPage: React.FC = () => {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            {/* Tên Ngân Hàng */}
+            {/* Tên Ngân Hàng (Chọn từ danh sách hoặc nhập ngân hàng khác) */}
             <div className="space-y-1.5 sm:col-span-1">
               <label className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
                 <Building2 className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400" />
                 <span>Tên Ngân Hàng *</span>
               </label>
-              <input
-                type="text"
-                required
-                list="popular-banks"
-                value={bankName}
-                onChange={e => setBankName(e.target.value)}
-                placeholder="VD: MB Bank"
-                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-100/90 dark:bg-black/40 border border-slate-200 dark:border-white/10 focus:border-amber-400 focus:ring-1 focus:ring-amber-400 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-600 transition-all outline-none font-medium"
-              />
-              <datalist id="popular-banks">
+              <select
+                value={POPULAR_BANKS.includes(bankName) ? bankName : '__custom__'}
+                onChange={e => {
+                  const val = e.target.value;
+                  if (val === '__custom__') {
+                    setBankName(POPULAR_BANKS.includes(bankName) ? '' : bankName);
+                  } else {
+                    setBankName(val);
+                  }
+                }}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-100/90 dark:bg-black/40 border border-slate-200 dark:border-white/10 focus:border-amber-400 focus:ring-1 focus:ring-amber-400 text-xs text-slate-900 dark:text-white transition-all outline-none font-medium cursor-pointer"
+              >
                 {POPULAR_BANKS.map(b => (
-                  <option key={b} value={b} />
+                  <option key={b} value={b} className="bg-white dark:bg-zinc-900 text-slate-900 dark:text-white">
+                    {b}
+                  </option>
                 ))}
-              </datalist>
+                <option value="__custom__" className="bg-white dark:bg-zinc-900 text-slate-900 dark:text-white">
+                  Ngân hàng khác (Tự nhập)...
+                </option>
+              </select>
+              {!POPULAR_BANKS.includes(bankName) && (
+                <input
+                  type="text"
+                  required
+                  value={bankName}
+                  onChange={e => setBankName(e.target.value)}
+                  placeholder="Nhập tên ngân hàng (VD: Timo, KienlongBank...)"
+                  className="w-full px-3.5 py-2 rounded-xl bg-slate-100/90 dark:bg-black/40 border border-amber-400/70 focus:border-amber-400 focus:ring-1 focus:ring-amber-400 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-600 transition-all outline-none font-medium mt-1.5"
+                />
+              )}
             </div>
 
             {/* Số Tài Khoản */}
@@ -1613,7 +1650,7 @@ export const SettingsPage: React.FC = () => {
                 required
                 value={bankAccountNumber}
                 onChange={e => setBankAccountNumber(e.target.value.replace(/\s+/g, ''))}
-                placeholder="VD: 0901234567"
+                placeholder="VD: 09xx xxx xxx"
                 className="w-full px-3.5 py-2.5 rounded-xl bg-slate-100/90 dark:bg-black/40 border border-slate-200 dark:border-white/10 focus:border-amber-400 focus:ring-1 focus:ring-amber-400 text-xs font-mono font-bold text-emerald-600 dark:text-emerald-400 placeholder-slate-400 dark:placeholder-slate-600 transition-all outline-none"
               />
             </div>
@@ -1629,7 +1666,7 @@ export const SettingsPage: React.FC = () => {
                 required
                 value={bankAccountName}
                 onChange={e => setBankAccountName(e.target.value.toUpperCase())}
-                placeholder="VD: JOHNNY LONG HO"
+                placeholder="VD: NGUYEN MINH ANH"
                 className="w-full px-3.5 py-2.5 rounded-xl bg-slate-100/90 dark:bg-black/40 border border-slate-200 dark:border-white/10 focus:border-amber-400 focus:ring-1 focus:ring-amber-400 text-xs font-mono font-bold text-amber-600 dark:text-amber-300 placeholder-slate-400 dark:placeholder-slate-600 transition-all outline-none uppercase"
               />
             </div>

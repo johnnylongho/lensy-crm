@@ -43,13 +43,24 @@ export const DashboardLayout: React.FC = () => {
   } = useWorkspace();
   const location = useLocation();
 
-  const studioDisplayName = currentStudio?.name || 'MIRMIA STUDIO & ACADEMY';
+  const studioDisplayName =
+    currentStudio?.name ||
+    (isFreelancer
+      ? (user?.user_metadata?.studio_name as string) ||
+        (user?.user_metadata?.full_name as string) ||
+        'Lensy Freelancer'
+      : 'Lensy Studio');
   const studioDisplayLogo =
     currentStudio?.logo_url ||
-    (typeof window !== 'undefined' ? localStorage.getItem('lensy_current_studio_logo') : null) ||
-    '/mirmia-logo.png';
+    (currentStudio?.id && typeof window !== 'undefined'
+      ? localStorage.getItem(`lensy_current_studio_logo_${currentStudio.id}`)
+      : null) ||
+    '/lensy-logo.png';
 
-  const [currentUsername, setCurrentUsername] = useState<string>('johnnylongho');
+  const defaultUsernameFromEmail = (user?.email ? user.email.split('@')[0] : 'user')
+    .toLowerCase()
+    .replace(/[^a-z0-9-]/g, '');
+  const [currentUsername, setCurrentUsername] = useState<string>(defaultUsernameFromEmail);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
     return localStorage.getItem('lensy_sidebar_collapsed') === 'true';
@@ -105,7 +116,15 @@ export const DashboardLayout: React.FC = () => {
   };
 
   useEffect(() => {
-    if (!user) return;
+    if (!user) {
+      setCurrentUsername('');
+      return;
+    }
+    const emailSlug = (user.email ? user.email.split('@')[0] : 'user')
+      .toLowerCase()
+      .replace(/[^a-z0-9-]/g, '');
+    setCurrentUsername((user.user_metadata?.username as string) || emailSlug);
+
     supabase
       .from('users')
       .select('username')

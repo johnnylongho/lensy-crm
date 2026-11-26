@@ -9,6 +9,7 @@ interface AuthContextType {
   session: Session | null;
   accountType: AccountType;
   loading: boolean;
+  isPasswordRecovery: boolean;
   signIn: (email: string, password: string) => Promise<{ error: Error | null }>;
   signUp: (
     email: string,
@@ -17,6 +18,8 @@ interface AuthContextType {
     accountType?: AccountType | 'studio',
     extraInfo?: { studioName?: string; phone?: string }
   ) => Promise<{ error: Error | null; user: User | null }>;
+  resetPasswordForEmail: (email: string) => Promise<{ error: Error | null }>;
+  updatePassword: (newPassword: string) => Promise<{ error: Error | null }>;
   signOut: () => Promise<void>;
 }
 
@@ -26,6 +29,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [user, setUser] = useState<User | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return window.location.hash.includes('type=recovery') || window.location.pathname === '/reset-password';
+  });
 
   // Gán cứng account_type theo dữ liệu thực tế từ user_metadata của Supabase Auth
   const accountType: AccountType = (user?.user_metadata?.account_type as AccountType) || 'freelancer';
@@ -51,7 +58,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     // 2. Lắng nghe thay đổi trạng thái đăng nhập (onAuthStateChange)
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'PASSWORD_RECOVERY') {
+        setIsPasswordRecovery(true);
+      }
       setSession(session);
       setUser(prev => {
         if (!session?.user) return null;
@@ -159,10 +169,45 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  // Hàm gửi email khôi phục mật khẩu
+  const resetPasswordForEmail = async (email: string) => {
+    if (!isSupabaseConfigured) {
+      return { error: new Error('Chế độ Demo chưa cấu hình Supabase Auth để gửi email khôi phục.') };
+    }
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+        redirectTo: `${window.location.origin}/reset-password`,
+      });
+      if (error) throw error;
+      return { error: null };
+    } catch (err: any) {
+      console.error('[Supabase Auth] Lỗi gửi email khôi phục mật khẩu:', err);
+      return { error: err };
+    }
+  };
+
+  // Hàm cập nhật mật khẩu mới sau khi nhấn link khôi phục
+  const updatePassword = async (newPassword: string) => {
+    if (!isSupabaseConfigured) {
+      return { error: new Error('Chế độ Demo không hỗ trợ đổi mật khẩu.') };
+    }
+    try {
+      const { error } = await supabase.auth.updateUser({ password: newPassword });
+      if (error) throw error;
+      setIsPasswordRecovery(false);
+      return { error: null };
+    } catch (err: any) {
+      console.error('[Supabase Auth] Lỗi cập nhật mật khẩu mới:', err);
+      return { error: err };
+    }
+  };
+
   // Hàm Đăng xuất
   const signOut = async () => {
     try {
       localStorage.removeItem('lensy_active_role');
+      localStorage.removeItem('lensy_current_studio_logo');
+      localStorage.removeItem('lensy_current_studio_cover');
     } catch (_) {}
     if (isSupabaseConfigured) {
       await supabase.auth.signOut();
@@ -178,8 +223,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         session,
         accountType,
         loading,
+        isPasswordRecovery,
         signIn,
         signUp,
+        resetPasswordForEmail,
+        updatePassword,
         signOut,
       }}
     >

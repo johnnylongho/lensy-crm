@@ -5,6 +5,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useWorkspace } from '../../context/WorkspaceContext';
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
 import { Studio, StudioMember, StudioRole } from '../../types';
+import { ToastPopup } from '../common/ToastPopup';
 import {
   Building2,
   Users,
@@ -1237,26 +1238,11 @@ export const StudioSettingsPage: React.FC = () => {
     >
       {/* Toast Notification */}
       {toast && (
-        <div className="fixed top-6 right-6 z-50 animate-slideDown max-w-md">
-          <div
-            className={`p-4 rounded-2xl shadow-2xl flex items-center gap-3 text-xs font-semibold border backdrop-blur-xl ${
-              toast.type === 'success'
-                ? 'bg-slate-900/95 border-emerald-500/50 text-emerald-200'
-                : toast.type === 'info'
-                ? 'bg-slate-900/95 border-blue-500/50 text-blue-200'
-                : 'bg-slate-900/95 border-rose-500/50 text-rose-200'
-            }`}
-          >
-            {toast.type === 'success' ? (
-              <CheckCircle2 className="w-5 h-5 text-emerald-400 flex-shrink-0" />
-            ) : toast.type === 'info' ? (
-              <ShieldCheck className="w-5 h-5 text-blue-400 flex-shrink-0" />
-            ) : (
-              <AlertTriangle className="w-5 h-5 text-rose-400 flex-shrink-0" />
-            )}
-            <span className="flex-1">{toast.message}</span>
-          </div>
-        </div>
+        <ToastPopup
+          type={toast.type}
+          message={toast.message}
+          onClose={() => setToast(null)}
+        />
       )}
 
       {/* Header & Action Button (Single row aligned, no duplicate h1 or back btn) */}

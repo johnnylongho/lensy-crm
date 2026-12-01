@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
 import { useAuth } from '../../context/AuthContext';
+import { ToastPopup } from '../common/ToastPopup';
 import {
   ShieldCheck,
   Building2,
@@ -407,20 +408,11 @@ export const SuperAdminConsolePage: React.FC = () => {
     <div className="w-full h-full flex flex-col gap-6 pb-12 animate-fadeIn">
       {/* Toast Notification */}
       {toast && (
-        <div
-          className={`fixed top-6 right-6 z-50 flex items-center gap-2.5 px-4 py-3 rounded-2xl shadow-2xl text-xs font-bold backdrop-blur-2xl border transition-all animate-bounce ${
-            toast.type === 'success'
-              ? 'bg-emerald-950/80 border-emerald-500/30 text-emerald-300'
-              : 'bg-rose-950/80 border-rose-500/30 text-rose-300'
-          }`}
-        >
-          {toast.type === 'success' ? (
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-          ) : (
-            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
-          )}
-          <span>{toast.message}</span>
-        </div>
+        <ToastPopup
+          type={toast.type}
+          message={toast.message}
+          onClose={() => setToast(null)}
+        />
       )}
 
       {/* ===================================================================== */}

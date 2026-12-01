@@ -765,7 +765,7 @@ export const FinancialAnalyticsView: React.FC<FinancialAnalyticsViewProps> = ({ 
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-xs font-bold shadow-xs transition-all cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
-                <span>+ Thêm Thiết Bị Vào Hệ Thống</span>
+                <span>Thêm Thiết Bị Vào Hệ Thống</span>
               </Link>
             </div>
           ) : (

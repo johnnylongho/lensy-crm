@@ -4,6 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useWorkspace } from '../../context/WorkspaceContext';
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
 import { PackageItem, PackageCategory } from '../../types';
+import { ToastPopup } from '../common/ToastPopup';
 import {
   PackageModal,
   PACKAGE_CATEGORIES,
@@ -467,20 +468,12 @@ export const PackagesManagementPage: React.FC = () => {
     >
       {/* Toast Notification */}
       {toast && (
-        <div
-          className={`fixed bottom-6 right-6 z-50 px-4 py-3 rounded-2xl shadow-2xl backdrop-blur-xl border flex items-center gap-2.5 text-xs font-semibold animate-in slide-in-from-bottom-5 duration-200 ${
-            toast.type === 'success'
-              ? 'bg-emerald-950/90 border-emerald-500/50 text-emerald-200'
-              : 'bg-rose-950/90 border-rose-500/50 text-rose-200'
-          }`}
-        >
-          {toast.type === 'success' ? (
-            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-          ) : (
-            <AlertTriangle className="w-4 h-4 text-rose-400" />
-          )}
-          <span>{toast.message}</span>
-        </div>
+        <ToastPopup
+          type={toast.type}
+          message={toast.message}
+          position="bottom-right"
+          onClose={() => setToast(null)}
+        />
       )}
 
       {/* ==================================================================== */}

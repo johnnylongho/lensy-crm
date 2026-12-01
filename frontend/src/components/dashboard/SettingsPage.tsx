@@ -5,6 +5,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useWorkspace } from '../../context/WorkspaceContext';
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
 import { Studio, StudioMember, AccountType, UserRole } from '../../types';
+import { ToastPopup } from '../common/ToastPopup';
 import {
   Settings,
   Building2,
@@ -717,11 +718,13 @@ export const SettingsPage: React.FC = () => {
         }
 
         const mappedAccountType = userRole === 'manager' ? 'studio_admin' : userRole === 'member' ? 'studio_member' : 'freelancer';
-        // Thực hiện cập nhật bảng users
+        // Thực hiện upsert bảng users (tự động tạo dòng mới nếu tài khoản mới chưa có trong public.users)
         let updatePayload: any = {
+          id: user.id,
+          email: user.email || null,
           role: userRole,
           account_type: mappedAccountType,
-          studio_name: studioName.trim() || 'MIRMIA STUDIO',
+          studio_name: studioName.trim() || null,
           avatar_url: avatarUrl.trim() || null,
           facebook_url: facebookUrl.trim() || null,
           username: cleanUsername,
@@ -733,26 +736,54 @@ export const SettingsPage: React.FC = () => {
           updated_at: new Date().toISOString(),
         };
 
-        let { error: updateError } = await supabase
+        let { data: savedRows, error: updateError } = await supabase
           .from('users')
-          .update(updatePayload)
-          .eq('id', user.id);
+          .upsert(updatePayload, { onConflict: 'id' })
+          .select();
 
-        // Fallback tự động nếu Supabase bị Schema Cache thiếu cột facebook_url
-        if (updateError && (updateError.message?.toLowerCase().includes('facebook_url') || updateError.details?.toLowerCase().includes('facebook_url'))) {
-          console.warn('[Supabase Schema Cache] Cột facebook_url chưa nhận diện trong cache, tự động fallback lưu không có facebook_url.');
-          delete updatePayload.facebook_url;
+        // Fallback tự động nếu Supabase bị Schema Cache thiếu cột facebook_url hoặc account_type
+        if (
+          updateError &&
+          (updateError.message?.toLowerCase().includes('facebook_url') ||
+            updateError.details?.toLowerCase().includes('facebook_url') ||
+            updateError.message?.toLowerCase().includes('account_type'))
+        ) {
+          console.warn('[Supabase Schema Cache] Tự động fallback lưu bỏ qua cột chưa có trong schema cache.');
+          if (updateError.message?.toLowerCase().includes('facebook_url') || updateError.details?.toLowerCase().includes('facebook_url')) {
+            delete updatePayload.facebook_url;
+            localStorage.setItem(`lensy_fb_${user.id}`, facebookUrl.trim());
+          }
+          if (updateError.message?.toLowerCase().includes('account_type')) {
+            delete updatePayload.account_type;
+          }
           const retryRes = await supabase
             .from('users')
-            .update(updatePayload)
-            .eq('id', user.id);
+            .upsert(updatePayload, { onConflict: 'id' })
+            .select();
+          savedRows = retryRes.data;
           updateError = retryRes.error;
-          // Lưu dự phòng vào local state/storage
-          localStorage.setItem(`lensy_fb_${user.id}`, facebookUrl.trim());
         }
 
         if (updateError) {
           throw updateError;
+        }
+
+        if (!savedRows || savedRows.length === 0) {
+          throw new Error('Không thể ghi nhận dữ liệu vào hồ sơ người dùng (RLS hoặc quyền truy cập).');
+        }
+
+        // Đồng bộ lại metadata của Supabase Auth để giao diện (Sidebar, Header) cập nhật ngay lập tức
+        try {
+          await supabase.auth.updateUser({
+            data: {
+              full_name: fullName.trim(),
+              username: cleanUsername,
+              studio_name: studioName.trim() || undefined,
+              phone: phone.trim() || undefined,
+            },
+          });
+        } catch (authMetaErr) {
+          console.warn('Không thể đồng bộ auth user_metadata:', authMetaErr);
         }
 
         // Cập nhật bổ sung vào studio_members nếu đã gia nhập studio
@@ -799,7 +830,10 @@ export const SettingsPage: React.FC = () => {
     typeof window !== 'undefined' && window.location?.origin
       ? window.location.origin
       : (import.meta.env.VITE_APP_URL || 'http://localhost:5173');
-  const activeUsername = username || (user as any)?.username || user?.user_metadata?.username || 'user';
+  const emailFallbackSlug = (user?.email ? user.email.split('@')[0] : 'user')
+    .toLowerCase()
+    .replace(/[^a-z0-9-]/g, '');
+  const activeUsername = username || (user as any)?.username || user?.user_metadata?.username || emailFallbackSlug;
   const bookingUrl = `${currentOrigin}/book/${activeUsername}`;
 
   const handleCopyBookingLink = async () => {
@@ -843,26 +877,11 @@ export const SettingsPage: React.FC = () => {
     >
       {/* Toast Notification */}
       {toast && (
-        <div className="fixed top-6 right-6 z-50 animate-slideDown max-w-md">
-          <div
-            className={`p-4 rounded-2xl shadow-2xl flex items-center gap-3 text-xs font-semibold border backdrop-blur-xl ${
-              toast.type === 'success'
-                ? 'bg-slate-900/95 border-emerald-500/50 text-emerald-200'
-                : toast.type === 'info'
-                ? 'bg-slate-900/95 border-blue-500/50 text-blue-200'
-                : 'bg-slate-900/95 border-rose-500/50 text-rose-200'
-            }`}
-          >
-            {toast.type === 'success' ? (
-              <CheckCircle2 className="w-5 h-5 text-emerald-400 flex-shrink-0" />
-            ) : toast.type === 'info' ? (
-              <ShieldCheck className="w-5 h-5 text-blue-400 flex-shrink-0" />
-            ) : (
-              <AlertTriangle className="w-5 h-5 text-rose-400 flex-shrink-0" />
-            )}
-            <span className="flex-1">{toast.message}</span>
-          </div>
-        </div>
+        <ToastPopup
+          type={toast.type}
+          message={toast.message}
+          onClose={() => setToast(null)}
+        />
       )}
 
       {/* Top Header & Action Link (Single row aligned, no duplicate h1 or back btn) */}

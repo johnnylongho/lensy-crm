@@ -51,7 +51,17 @@ export const StudioIntelligenceRail: React.FC<StudioIntelligenceRailProps> = ({
   // Thống kê tỷ trọng danh mục gói chụp
   const categoryStats = useMemo(() => {
     const activeEvents = events.filter(e => e.status !== 'cancelled' && (e.status as any) !== 'da_huy');
-    const total = activeEvents.length || 1;
+    const total = activeEvents.length;
+
+    if (total === 0) {
+      return {
+        total: 0,
+        portrait: { count: 0, pct: 0 },
+        wedding: { count: 0, pct: 0 },
+        event: { count: 0, pct: 0 },
+        lookbook: { count: 0, pct: 0 },
+      };
+    }
 
     let portrait = 0;
     let wedding = 0;
@@ -74,10 +84,10 @@ export const StudioIntelligenceRail: React.FC<StudioIntelligenceRailProps> = ({
     const pPct = Math.round((portrait / total) * 100);
     const wPct = Math.round((wedding / total) * 100);
     const ePct = Math.round((eventCount / total) * 100);
-    const lPct = Math.max(0, 100 - (pPct + wPct + ePct));
+    const lPct = lookbook > 0 ? Math.max(0, 100 - (pPct + wPct + ePct)) : 0;
 
     return {
-      total: activeEvents.length,
+      total,
       portrait: { count: portrait, pct: pPct },
       wedding: { count: wedding, pct: wPct },
       event: { count: eventCount, pct: ePct },
@@ -116,50 +126,64 @@ export const StudioIntelligenceRail: React.FC<StudioIntelligenceRailProps> = ({
           {/* Donut Chart SVG */}
           <div className="relative w-28 h-28 shrink-0 flex items-center justify-center">
             <svg className="w-full h-full -rotate-90" viewBox="0 0 100 100">
-              {/* Segment 1: Portrait */}
-              <circle
-                cx="50"
-                cy="50"
-                r="38"
-                fill="transparent"
-                stroke="#f97316"
-                strokeWidth="14"
-                strokeDasharray={`${pDash} ${c}`}
-                strokeDashoffset="0"
-              />
-              {/* Segment 2: Wedding */}
-              <circle
-                cx="50"
-                cy="50"
-                r="38"
-                fill="transparent"
-                stroke="#f43f5e"
-                strokeWidth="14"
-                strokeDasharray={`${wDash} ${c}`}
-                strokeDashoffset={wOffset}
-              />
-              {/* Segment 3: Event */}
-              <circle
-                cx="50"
-                cy="50"
-                r="38"
-                fill="transparent"
-                stroke="#9333ea"
-                strokeWidth="14"
-                strokeDasharray={`${eDash} ${c}`}
-                strokeDashoffset={eOffset}
-              />
-              {/* Segment 4: Lookbook */}
-              <circle
-                cx="50"
-                cy="50"
-                r="38"
-                fill="transparent"
-                stroke="#10b981"
-                strokeWidth="14"
-                strokeDasharray={`${lDash} ${c}`}
-                strokeDashoffset={lOffset}
-              />
+              {categoryStats.total === 0 ? (
+                <circle
+                  cx="50"
+                  cy="50"
+                  r="38"
+                  fill="transparent"
+                  stroke="currentColor"
+                  strokeWidth="14"
+                  className="text-slate-200/80 dark:text-zinc-800"
+                />
+              ) : (
+                <>
+                  {/* Segment 1: Portrait */}
+                  <circle
+                    cx="50"
+                    cy="50"
+                    r="38"
+                    fill="transparent"
+                    stroke="#f97316"
+                    strokeWidth="14"
+                    strokeDasharray={`${pDash} ${c}`}
+                    strokeDashoffset="0"
+                  />
+                  {/* Segment 2: Wedding */}
+                  <circle
+                    cx="50"
+                    cy="50"
+                    r="38"
+                    fill="transparent"
+                    stroke="#f43f5e"
+                    strokeWidth="14"
+                    strokeDasharray={`${wDash} ${c}`}
+                    strokeDashoffset={wOffset}
+                  />
+                  {/* Segment 3: Event */}
+                  <circle
+                    cx="50"
+                    cy="50"
+                    r="38"
+                    fill="transparent"
+                    stroke="#9333ea"
+                    strokeWidth="14"
+                    strokeDasharray={`${eDash} ${c}`}
+                    strokeDashoffset={eOffset}
+                  />
+                  {/* Segment 4: Lookbook */}
+                  <circle
+                    cx="50"
+                    cy="50"
+                    r="38"
+                    fill="transparent"
+                    stroke="#10b981"
+                    strokeWidth="14"
+                    strokeDasharray={`${lDash} ${c}`}
+                    strokeDashoffset={lOffset}
+                  />
+                </>
+              )}
             </svg>
             <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
               <span className="text-xl font-black text-slate-900 dark:text-white font-sans tabular-nums">

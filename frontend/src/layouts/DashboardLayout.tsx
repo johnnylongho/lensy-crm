@@ -3,6 +3,7 @@ import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useWorkspace } from '../context/WorkspaceContext';
 import { supabase } from '../lib/supabase';
+import { ToastPopup } from '../components/common/ToastPopup';
 import {
   Camera,
   Settings,
@@ -830,39 +831,12 @@ export const DashboardLayout: React.FC = () => {
         <div className="relative w-full">
           {/* Floating Toast Notification (Access Denied / Security Feedback) */}
           {toastBanner && (
-            <div className="fixed top-20 right-4 sm:right-8 z-50 max-w-md animate-in fade-in slide-in-from-top-4 duration-300">
-              <div
-                className={`p-4 rounded-2xl shadow-2xl backdrop-blur-xl border flex items-start gap-3.5 ${
-                  toastBanner.type === 'error'
-                    ? 'bg-rose-950/90 dark:bg-rose-950/95 border-rose-500/40 text-rose-100 shadow-rose-950/50'
-                    : 'bg-emerald-950/90 dark:bg-emerald-950/95 border-emerald-500/40 text-emerald-100 shadow-emerald-950/50'
-                }`}
-              >
-                {toastBanner.type === 'error' ? (
-                  <div className="p-1.5 rounded-xl bg-rose-500/20 text-rose-400 border border-rose-500/30 flex-shrink-0">
-                    <ShieldAlert className="w-5 h-5" />
-                  </div>
-                ) : (
-                  <div className="p-1.5 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex-shrink-0">
-                    <Check className="w-5 h-5" />
-                  </div>
-                )}
-                <div className="flex-1 text-xs">
-                  <p className="font-bold text-sm tracking-tight mb-0.5">
-                    {toastBanner.type === 'error' ? 'Cảnh Báo An Ninh' : 'Thông Báo Hệ Thống'}
-                  </p>
-                  <p className="leading-relaxed opacity-90">{toastBanner.text}</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setToastBanner(null)}
-                  className="p-1 rounded-lg text-white/60 hover:text-white hover:bg-white/10 transition-colors"
-                  aria-label="Đóng thông báo"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
+            <ToastPopup
+              type={toastBanner.type}
+              title={toastBanner.type === 'error' ? 'Cảnh Báo An Ninh' : 'Thông Báo Hệ Thống'}
+              message={toastBanner.text}
+              onClose={() => setToastBanner(null)}
+            />
           )}
 
           <Outlet />

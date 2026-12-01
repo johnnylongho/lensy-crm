@@ -13,6 +13,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useWorkspace } from '../../context/WorkspaceContext';
 import { CalendarEvent, BookingStatus } from '../../types';
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
+import { ToastPopup } from '../common/ToastPopup';
 import { STATUS_CONFIG } from './BookingStatusSelect';
 import { CheckCircle2, AlertCircle } from 'lucide-react';
 import { smartSortBookings } from '../../utils/dateSorting';
@@ -434,22 +435,12 @@ export const PhotographerDashboard: React.FC<Props> = ({
     >
       {/* Top Floating Toast Notification */}
       {toastNotification && (
-        <div className="fixed bottom-5 right-5 z-50 animate-bounce">
-          <div
-            className={`p-3.5 px-4 rounded-2xl shadow-2xl flex items-center gap-3 text-xs font-semibold border backdrop-blur-md ${
-              toastNotification.type === 'success'
-                ? 'bg-slate-900/95 border-emerald-500/50 text-emerald-200'
-                : 'bg-slate-900/95 border-rose-500/50 text-rose-200'
-            }`}
-          >
-            {toastNotification.type === 'success' ? (
-              <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0" />
-            ) : (
-              <AlertCircle className="w-4 h-4 text-rose-400 flex-shrink-0" />
-            )}
-            <span>{toastNotification.message}</span>
-          </div>
-        </div>
+        <ToastPopup
+          type={toastNotification.type}
+          message={toastNotification.message}
+          position="bottom-right"
+          onClose={() => setToastNotification(null)}
+        />
       )}
 
       {/* Modal Nhắc nợ tinh tế (USP 2) */}

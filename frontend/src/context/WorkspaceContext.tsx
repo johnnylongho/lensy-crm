@@ -130,6 +130,32 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         const ownedStudios = ownedStudiosRes.data;
         const memberRecords = memberRecordsRes.data;
 
+        // Tự động đảm bảo tài khoản mới luôn có bản ghi trong public.users để tránh lỗi khóa ngoại (bookings_photographer_id_fkey, studios_owner_id_fkey...)
+        if (!dbUser && !dbUserRes.error) {
+          const emailSlug = (user.email ? user.email.split('@')[0] : 'user')
+            .toLowerCase()
+            .replace(/[^a-z0-9-]/g, '');
+          try {
+            await supabase
+              .from('users')
+              .upsert(
+                {
+                  id: user.id,
+                  email: user.email || null,
+                  full_name: (user.user_metadata?.full_name as string) || emailSlug || 'Thợ ảnh Lensy',
+                  username: (user.user_metadata?.username as string) || emailSlug || `user-${user.id.slice(0, 6)}`,
+                  role: resolvedRole,
+                  account_type: resolvedType,
+                  studio_name: (user.user_metadata?.studio_name as string) || null,
+                  updated_at: new Date().toISOString(),
+                },
+                { onConflict: 'id', ignoreDuplicates: true }
+              );
+          } catch (ensureUserErr) {
+            console.warn('[WorkspaceContext] Không thể tự động khởi tạo bản ghi users:', ensureUserErr);
+          }
+        }
+
         // ƯU TIÊN 1: Nếu user là chủ sở hữu thực sự của Studio trong DB (Studio Owner/Admin)
         if (ownedStudios && ownedStudios.length > 0) {
           resolvedStudio = ownedStudios[0] as Studio;

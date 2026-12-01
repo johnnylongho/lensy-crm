@@ -587,17 +587,27 @@ export const PayrollManagementPage: React.FC = () => {
     <div className="w-full h-full flex flex-col gap-6 pb-12">
       {toast && (
         <div
-          className={`p-3.5 rounded-2xl text-xs font-bold flex items-center justify-between gap-3 shadow-lg ${
-            toast.type === 'success'
-              ? 'bg-emerald-500/15 border border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
-              : 'bg-rose-500/15 border border-rose-500/40 text-rose-700 dark:text-rose-300'
-          }`}
+          className={`p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-zinc-900 border border-slate-200/90 dark:border-zinc-800 border-l-4 ${
+            toast.type === 'success' ? 'border-l-emerald-500' : 'border-l-rose-500'
+          } text-xs font-medium text-slate-700 dark:text-zinc-200 flex items-center justify-between gap-3 shadow-sm font-sans animate-fadeIn`}
         >
-          <span className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span className="flex items-center gap-2.5">
+            <span
+              className={`w-7 h-7 rounded-xl border flex items-center justify-center shrink-0 ${
+                toast.type === 'success'
+                  ? 'bg-emerald-50 text-emerald-600 border-emerald-200/80 dark:bg-emerald-500/15 dark:text-emerald-400 dark:border-emerald-500/30'
+                  : 'bg-rose-50 text-rose-600 border-rose-200/80 dark:bg-rose-500/15 dark:text-rose-400 dark:border-rose-500/30'
+              }`}
+            >
+              <CheckCircle2 className="w-4 h-4" />
+            </span>
             <span>{toast.text}</span>
           </span>
-          <button type="button" onClick={() => setToast(null)} className="opacity-70 hover:opacity-100">
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+          >
             <X className="w-4 h-4" />
           </button>
         </div>

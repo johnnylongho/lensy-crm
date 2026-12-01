@@ -20,6 +20,7 @@ import {
 import { CalendarEvent } from '../../types';
 import { getTelegramConfig } from '../../lib/telegramNotifier';
 import { useWorkspace } from '../../context/WorkspaceContext';
+import { supabase, isSupabaseConfigured } from '../../lib/supabase';
 
 export interface AppNotification {
   id: string;
@@ -40,8 +41,9 @@ interface Props {
 
 export const NotificationDropdown: React.FC<Props> = ({ events: propEvents, onOpenBookingDetail }) => {
   const navigate = useNavigate();
-  const { currentStudio } = useWorkspace();
+  const { currentStudio, isStudioAdmin, isFreelancer, userStudios } = useWorkspace();
   const [isOpen, setIsOpen] = useState(false);
+  const [pendingJoinCount, setPendingJoinCount] = useState<number>(0);
   const [activeFilter, setActiveFilter] = useState<'all' | 'urgent' | 'schedule' | 'finance'>('all');
   const [readIds, setReadIds] = useState<string[]>(() => {
     try {
@@ -53,6 +55,41 @@ export const NotificationDropdown: React.FC<Props> = ({ events: propEvents, onOp
   });
 
   const dropdownRef = useRef<HTMLDivElement>(null);
+
+  // Quét số lượng yêu cầu gia nhập Studio đang chờ duyệt (dành cho Quản lý Studio)
+  useEffect(() => {
+    if (!isSupabaseConfigured || !isStudioAdmin || !currentStudio?.id) {
+      setPendingJoinCount(0);
+      return;
+    }
+
+    let cancelled = false;
+    const targetIds =
+      userStudios && userStudios.length > 0
+        ? userStudios.map(s => s.id)
+        : [currentStudio.id];
+
+    const fetchPendingCount = async () => {
+      try {
+        const { count, error } = await supabase
+          .from('studio_members')
+          .select('id', { count: 'exact', head: true })
+          .in('studio_id', targetIds)
+          .eq('status', 'pending');
+
+        if (!error && !cancelled) {
+          setPendingJoinCount(count || 0);
+        }
+      } catch {
+        // ignore
+      }
+    };
+
+    fetchPendingCount();
+    return () => {
+      cancelled = true;
+    };
+  }, [isStudioAdmin, currentStudio?.id, userStudios, isOpen]);
 
   // Đóng dropdown khi click ngoài
   useEffect(() => {
@@ -84,6 +121,20 @@ export const NotificationDropdown: React.FC<Props> = ({ events: propEvents, onOp
     const tomorrow = new Date(today);
     tomorrow.setDate(tomorrow.getDate() + 1);
     const tomorrowStr = tomorrow.toISOString().substring(0, 10);
+
+    // 0. Yêu cầu gia nhập Studio đang chờ duyệt
+    if (isStudioAdmin && pendingJoinCount > 0) {
+      const id = `pending-studio-join-${pendingJoinCount}`;
+      list.push({
+        id,
+        type: 'urgent',
+        title: `Có ${pendingJoinCount} yêu cầu gia nhập Studio chờ duyệt`,
+        message: 'Mở Quản Trị Studio → Quản Lý Nhân Sự để phê duyệt thành viên mới vào ekip.',
+        timeAgo: 'Nhân sự mới',
+        actionUrl: '/dashboard/studio-settings',
+        isRead: readIds.includes(id),
+      });
+    }
 
     // 1. Quét show hôm nay
     const todayShoots = bookings.filter(b => b.eventDate === todayStr && b.status !== 'cancelled' && b.status !== 'da_huy');
@@ -202,23 +253,27 @@ export const NotificationDropdown: React.FC<Props> = ({ events: propEvents, onOp
       });
     }
 
-    // 7. Cảnh báo cấu hình Telegram Bot
-    const telegramConfig = getTelegramConfig(currentStudio?.id);
-    if (!telegramConfig.isEnabled || !telegramConfig.botToken.trim()) {
-      const id = 'telegram-bot-setup-reminder';
-      list.push({
-        id,
-        type: 'system',
-        title: 'Kích hoạt Telegram Bot miễn phí',
-        message: 'Kết nối Telegram Bot để nhận thông báo cọc tiền & lịch mới tức thì về điện thoại.',
-        timeAgo: 'Gợi ý',
-        actionUrl: '/dashboard/studio-settings?tab=integrations',
-        isRead: readIds.includes(id),
-      });
+    // 7. Cảnh báo cấu hình Telegram Bot (chỉ hiện cho Quản lý Studio hoặc Freelancer, trỏ đúng trang cài đặt)
+    if (isStudioAdmin || isFreelancer) {
+      const telegramConfig = getTelegramConfig(isFreelancer ? null : currentStudio?.id);
+      if (!telegramConfig.isEnabled || !telegramConfig.botToken.trim()) {
+        const id = 'telegram-bot-setup-reminder';
+        list.push({
+          id,
+          type: 'system',
+          title: 'Kích hoạt Telegram Bot miễn phí',
+          message: isFreelancer
+            ? 'Kết nối Telegram cá nhân trong Cài đặt để nhận thông báo lịch mới & tiền cọc tức thì.'
+            : 'Kết nối Telegram Bot để nhận thông báo cọc tiền & lịch mới tức thì về điện thoại.',
+          timeAgo: 'Gợi ý',
+          actionUrl: isFreelancer ? '/dashboard/settings' : '/dashboard/studio-settings?tab=integrations',
+          isRead: readIds.includes(id),
+        });
+      }
     }
 
     return list;
-  }, [bookings, readIds, currentStudio?.id]);
+  }, [bookings, readIds, currentStudio?.id, isStudioAdmin, isFreelancer, pendingJoinCount]);
 
   const unreadCount = notifications.filter(n => !n.isRead).length;
 

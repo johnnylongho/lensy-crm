@@ -6,6 +6,7 @@ import { useWorkspace } from '../../context/WorkspaceContext';
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
 import { Studio, StudioMember, StudioRole } from '../../types';
 import { ToastPopup } from '../common/ToastPopup';
+import { UserAvatar } from '../common/UserAvatar';
 import {
   Building2,
   Users,
@@ -42,6 +43,8 @@ import {
   getTelegramConfig,
   saveTelegramConfig,
   testTelegramConnection,
+  syncTelegramConfigFromStudio,
+  notifyStudioAnnouncement,
   TelegramConfig,
 } from '../../lib/telegramNotifier';
 import {
@@ -328,21 +331,143 @@ export const StudioSettingsPage: React.FC = () => {
   const [isSavingTelegram, setIsSavingTelegram] = useState(false);
   const [showTelegramToken, setShowTelegramToken] = useState(false);
 
+  // Studio Announcements State (Bảng tin thông báo nội bộ gửi xuống Ekip)
+  const [announcements, setAnnouncements] = useState<any[]>([]);
+  const [announcementTitle, setAnnouncementTitle] = useState('');
+  const [announcementContent, setAnnouncementContent] = useState('');
+  const [announcementUrgent, setAnnouncementUrgent] = useState(false);
+  const [announcementSendTelegram, setAnnouncementSendTelegram] = useState(true);
+  const [isPostingAnnouncement, setIsPostingAnnouncement] = useState(false);
+
+  const fetchAnnouncements = async (studioId: string) => {
+    if (!isSupabaseConfigured || !studioId) return;
+    try {
+      const { data, error } = await supabase
+        .from('studio_announcements')
+        .select('*')
+        .eq('studio_id', studioId)
+        .order('created_at', { ascending: false })
+        .limit(10);
+      if (!error && data) {
+        setAnnouncements(data);
+      }
+    } catch {
+      // ignore if table hasn't been created yet
+    }
+  };
+
   useEffect(() => {
     if (studio) {
+      syncTelegramConfigFromStudio(studio);
       setTelegramConfig(getTelegramConfig(studio.id));
+      fetchAnnouncements(studio.id);
     }
   }, [studio]);
 
-  const handleSaveTelegram = (e: React.FormEvent) => {
+  const handlePostAnnouncement = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!studio?.id || !announcementTitle.trim() || !announcementContent.trim()) return;
+
+    setIsPostingAnnouncement(true);
+    try {
+      const senderName =
+        (user?.user_metadata?.full_name as string) ||
+        studioName ||
+        studio.name ||
+        'Quản lý Studio';
+
+      if (isSupabaseConfigured) {
+        const { data: inserted, error } = await supabase
+          .from('studio_announcements')
+          .insert({
+            studio_id: studio.id,
+            title: announcementTitle.trim(),
+            content: announcementContent.trim(),
+            is_urgent: announcementUrgent,
+            sender_id: user?.id || null,
+            sender_name: senderName,
+          })
+          .select()
+          .single();
+
+        if (error) throw error;
+        if (inserted) {
+          setAnnouncements(prev => [inserted, ...prev]);
+        }
+      }
+
+      if (announcementSendTelegram) {
+        await notifyStudioAnnouncement(
+          {
+            title: announcementTitle.trim(),
+            content: announcementContent.trim(),
+            isUrgent: announcementUrgent,
+            senderName,
+          },
+          studio.id,
+          studioName || studio.name
+        );
+      }
+
+      setAnnouncementTitle('');
+      setAnnouncementContent('');
+      setAnnouncementUrgent(false);
+      setToast({
+        type: 'success',
+        message: 'Đã đăng thông báo chung tới toàn bộ Ekip Studio!',
+      });
+    } catch (err: any) {
+      console.error('Lỗi đăng thông báo Ekip:', err);
+      setToast({
+        type: 'error',
+        message:
+          err.message?.includes('studio_announcements')
+            ? 'Bảng studio_announcements chưa được tạo. Vui lòng chạy file SQL studio_sync_telegram_announcements.sql trên Supabase.'
+            : `Không thể đăng thông báo: ${err.message || 'Thử lại sau'}`,
+      });
+    } finally {
+      setIsPostingAnnouncement(false);
+    }
+  };
+
+  const handleDeleteAnnouncement = async (id: string) => {
+    setAnnouncements(prev => prev.filter(a => a.id !== id));
+    if (isSupabaseConfigured) {
+      await supabase.from('studio_announcements').delete().eq('id', id);
+    }
+  };
+
+  const handleSaveTelegram = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSavingTelegram(true);
     const success = saveTelegramConfig(telegramConfig, studio?.id);
+
+    if (isSupabaseConfigured && studio?.id) {
+      try {
+        await supabase
+          .from('studios')
+          .update({
+            telegram_bot_token: telegramConfig.botToken.trim() || null,
+            telegram_chat_id: telegramConfig.chatId.trim() || null,
+            telegram_enabled: telegramConfig.isEnabled,
+            telegram_settings: {
+              notifyOnNewBooking: telegramConfig.notifyOnNewBooking,
+              notifyOnDeposit: telegramConfig.notifyOnDeposit,
+              notifyOnProofingLocked: telegramConfig.notifyOnProofingLocked,
+              notifyOnConflict: telegramConfig.notifyOnConflict,
+            },
+          })
+          .eq('id', studio.id);
+      } catch (dbErr) {
+        console.warn('[StudioSettings] Không thể lưu cấu hình Telegram lên DB:', dbErr);
+      }
+    }
+
     setIsSavingTelegram(false);
     if (success) {
       setToast({
         type: 'success',
-        message: '🎉 Đã lưu cấu hình Telegram Bot thành công!',
+        message: 'Đã lưu & đồng bộ cấu hình Telegram Bot cho toàn Studio thành công!',
       });
     } else {
       setToast({
@@ -459,8 +584,12 @@ export const StudioSettingsPage: React.FC = () => {
           setStudioPhone(initialPhone);
           setVerifiedStatus(currentStudio.verified_status || false);
 
-          // Fetch members
-          await fetchStudioMembers(currentStudio.id);
+          // Fetch members (hỗ trợ tất cả studio_id thuộc owner để không bỏ sót request cũ)
+          const ownedIds =
+            ownedStudios && ownedStudios.length > 0
+              ? ownedStudios.map((s: any) => s.id)
+              : [currentStudio.id];
+          await fetchStudioMembers(currentStudio.id, ownedIds);
         } else {
           // Chưa có studio nào
           setStudio(null);
@@ -502,7 +631,7 @@ export const StudioSettingsPage: React.FC = () => {
               full_name: user.user_metadata?.full_name || 'Johnny Long Hồ',
               email: user.email || 'longho@mirmia.vn',
               phone: user.user_metadata?.phone || '0901234567',
-              avatar_url: user.user_metadata?.avatar_url || '/mirmia-logo.png',
+              avatar_url: user.user_metadata?.avatar_url || '',
               facebook_url: user.user_metadata?.facebook_url || null,
               is_verified: user.user_metadata?.is_verified || false,
             },
@@ -520,8 +649,10 @@ export const StudioSettingsPage: React.FC = () => {
     }
   };
 
-  const fetchStudioMembers = async (studioId: string) => {
+  const fetchStudioMembers = async (studioId: string, studioIds?: string[]) => {
+    const targetStudioIds = studioIds && studioIds.length > 0 ? studioIds : [studioId];
     try {
+      let rows: any[] = [];
       const { data, error } = await supabase
         .from('studio_members')
         .select(`
@@ -544,18 +675,52 @@ export const StudioSettingsPage: React.FC = () => {
             is_verified
           )
         `)
-        .eq('studio_id', studioId)
+        .in('studio_id', targetStudioIds)
         .order('created_at', { ascending: false });
 
       if (error) {
-        console.error('Lỗi fetch thành viên:', error);
-        return;
+        console.warn('[StudioSettings] Fallback query studio_members không join:', error.message);
+        // Fallback 1: Query trực tiếp bảng studio_members (tránh lỗi schema cache hoặc join RLS)
+        const { data: rawMembers, error: rawErr } = await supabase
+          .from('studio_members')
+          .select('id, studio_id, user_id, role, status, created_at, updated_at')
+          .in('studio_id', targetStudioIds)
+          .order('created_at', { ascending: false });
+
+        if (rawErr) {
+          console.error('Lỗi fetch thành viên:', rawErr);
+          return;
+        }
+
+        const rawList = rawMembers || [];
+        const userIds = Array.from(new Set(rawList.map((r: any) => r.user_id).filter(Boolean)));
+        const userMap: Record<string, any> = {};
+
+        if (userIds.length > 0) {
+          const { data: usersData } = await supabase
+            .from('users')
+            .select('id, full_name, email, phone, avatar_url')
+            .in('id', userIds);
+          (usersData || []).forEach((u: any) => {
+            userMap[u.id] = u;
+          });
+        }
+
+        rows = rawList.map((r: any) => ({
+          ...r,
+          users: userMap[r.user_id] || null,
+        }));
+      } else {
+        rows = data || [];
       }
 
       const pending: StudioMember[] = [];
       const approved: StudioMember[] = [];
 
-      (data || []).forEach((row: any) => {
+      rows.forEach((row: any) => {
+        const fallbackName = row.user_id
+          ? `Thợ ảnh (${String(row.user_id).slice(0, 6)})`
+          : 'Thành viên mới';
         const item: StudioMember = {
           id: row.id,
           studio_id: row.studio_id,
@@ -566,11 +731,19 @@ export const StudioSettingsPage: React.FC = () => {
           is_verified: row.is_verified || row.users?.is_verified || false,
           created_at: row.created_at,
           updated_at: row.updated_at,
-          user: row.users ? {
-            ...row.users,
-            facebook_url: row.users.facebook_url || row.facebook_url || null,
-            is_verified: row.users.is_verified || row.is_verified || false,
-          } : undefined,
+          user: row.users
+            ? {
+                ...row.users,
+                facebook_url: row.users.facebook_url || row.facebook_url || null,
+                is_verified: row.users.is_verified || row.is_verified || false,
+              }
+            : {
+                id: row.user_id,
+                full_name: fallbackName,
+                email: '',
+                phone: '',
+                avatar_url: '',
+              },
         };
         if (row.status === 'pending') {
           pending.push(item);
@@ -586,6 +759,19 @@ export const StudioSettingsPage: React.FC = () => {
           const [adminMember] = approved.splice(adminIndex, 1);
           approved.unshift(adminMember);
         } else if (adminIndex === -1) {
+          // Lấy avatar & thông tin thực tế của Admin từ bảng users nếu có
+          let adminProfile: any = null;
+          try {
+            const { data: adminUserData } = await supabase
+              .from('users')
+              .select('full_name, email, phone, avatar_url, facebook_url')
+              .eq('id', user.id)
+              .maybeSingle();
+            adminProfile = adminUserData;
+          } catch {
+            // ignore
+          }
+
           // Tự động gộp Admin/Owner vào đầu danh sách nếu chưa có bản ghi trong studio_members
           approved.unshift({
             id: `admin-${user.id}`,
@@ -593,17 +779,17 @@ export const StudioSettingsPage: React.FC = () => {
             user_id: user.id,
             role: 'admin',
             status: 'approved',
-            facebook_url: (user as any).user_metadata?.facebook_url || null,
+            facebook_url: adminProfile?.facebook_url || (user as any).user_metadata?.facebook_url || null,
             is_verified: true,
             created_at: new Date().toISOString(),
             updated_at: new Date().toISOString(),
             user: {
               id: user.id,
-              full_name: (user as any).user_metadata?.full_name || (user as any).user_metadata?.name || user.email?.split('@')[0] || 'Chủ Studio (Admin)',
-              email: user.email || '',
-              phone: (user as any).user_metadata?.phone || '',
-              avatar_url: (user as any).user_metadata?.avatar_url || '',
-              facebook_url: (user as any).user_metadata?.facebook_url || null,
+              full_name: adminProfile?.full_name || (user as any).user_metadata?.full_name || (user as any).user_metadata?.name || user.email?.split('@')[0] || 'Chủ Studio (Admin)',
+              email: adminProfile?.email || user.email || '',
+              phone: adminProfile?.phone || (user as any).user_metadata?.phone || '',
+              avatar_url: adminProfile?.avatar_url || (user as any).user_metadata?.avatar_url || '',
+              facebook_url: adminProfile?.facebook_url || (user as any).user_metadata?.facebook_url || null,
               is_verified: true,
             },
           });
@@ -949,9 +1135,7 @@ export const StudioSettingsPage: React.FC = () => {
           full_name: inviteName.trim(),
           email: inviteEmail.trim() || `${inviteName.toLowerCase().replace(/\s+/g, '')}@lensy.studio`,
           phone: invitePhone.trim() || '0900000000',
-          avatar_url: inviteRole === 'makeup_artist'
-            ? 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150'
-            : 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150',
+          avatar_url: '',
         },
       };
 
@@ -1727,13 +1911,12 @@ export const StudioSettingsPage: React.FC = () => {
                     className="p-4 rounded-2xl bg-amber-500/5 border border-amber-500/20 hover:border-amber-500/40 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-4"
                   >
                     <div className="flex items-center gap-3">
-                      <div className="w-11 h-11 rounded-full overflow-hidden bg-slate-800 border border-amber-500/30 flex-shrink-0">
-                        <img
-                          src={member.user?.avatar_url || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80'}
-                          alt={member.user?.full_name || 'Nhân sự'}
-                          className="w-full h-full object-cover"
-                        />
-                      </div>
+                      <UserAvatar
+                        src={member.user?.avatar_url}
+                        name={member.user?.full_name || 'Nhân sự'}
+                        className="w-11 h-11"
+                        textClassName="text-xs font-bold"
+                      />
                       <div className="space-y-0.5">
                         <div className="flex items-center gap-2">
                           <h4 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">
@@ -1848,16 +2031,12 @@ export const StudioSettingsPage: React.FC = () => {
                       <div key={member.id} className="py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3">
                         {/* 1. Thông tin cá nhân & Vai trò */}
                         <div className="flex items-center gap-3 min-w-[220px]">
-                          <div className="w-10 h-10 rounded-full overflow-hidden bg-slate-800 border border-amber-500/30 flex-shrink-0">
-                            <img
-                              src={member.user?.avatar_url || '/mirmia-logo.png'}
-                              alt={member.user?.full_name || 'Thợ ảnh'}
-                              className="w-full h-full object-cover"
-                              onError={e => {
-                                (e.target as HTMLImageElement).src = '/mirmia-logo.png';
-                              }}
-                            />
-                          </div>
+                          <UserAvatar
+                            src={member.user?.avatar_url}
+                            name={member.user?.full_name || 'Thợ ảnh'}
+                            className="w-10 h-10"
+                            textClassName="text-xs font-bold"
+                          />
                           <div>
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">
@@ -2008,16 +2187,12 @@ export const StudioSettingsPage: React.FC = () => {
                       <div key={member.id} className="py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3">
                         {/* 1. Thông tin cá nhân & Vai trò */}
                         <div className="flex items-center gap-3 min-w-[220px]">
-                          <div className="w-10 h-10 rounded-full overflow-hidden bg-slate-800 border border-fuchsia-500/30 flex-shrink-0">
-                            <img
-                              src={member.user?.avatar_url || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150'}
-                              alt={member.user?.full_name || 'Thợ Makeup'}
-                              className="w-full h-full object-cover"
-                              onError={e => {
-                                (e.target as HTMLImageElement).src = '/mirmia-logo.png';
-                              }}
-                            />
-                          </div>
+                          <UserAvatar
+                            src={member.user?.avatar_url}
+                            name={member.user?.full_name || 'Thợ Makeup'}
+                            className="w-10 h-10"
+                            textClassName="text-xs font-bold"
+                          />
                           <div>
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">
@@ -2126,6 +2301,116 @@ export const StudioSettingsPage: React.FC = () => {
                 </div>
               )}
             </div>
+          </div>
+
+          {/* ==================================================================== */}
+          {/* KHỐI ĐĂNG THÔNG BÁO CHUNG CHO EKIP (ĐỒNG BỘ WORKSPACE & TELEGRAM)    */}
+          {/* ==================================================================== */}
+          <div className="p-5 sm:p-6 rounded-2xl bg-white dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-800 shadow-xs space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-zinc-800">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-orange-50 dark:bg-orange-500/10 border border-orange-200/80 dark:border-orange-500/20 text-orange-600 dark:text-orange-400 flex items-center justify-center shrink-0">
+                  <BellRing className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                    Gửi Thông Báo Chung Cho Ekip Studio
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                    Thông báo hiển thị trực tiếp trên Bàn Làm Việc Ekip và có thể đẩy ngay vào Group Telegram Studio.
+                  </p>
+                </div>
+              </div>
+              <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 shrink-0">
+                {announcements.length} thông báo đã đăng
+              </span>
+            </div>
+
+            <form onSubmit={handlePostAnnouncement} className="space-y-3 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <input
+                  type="text"
+                  required
+                  value={announcementTitle}
+                  onChange={e => setAnnouncementTitle(e.target.value)}
+                  placeholder="Tiêu đề thông báo (VD: Lưu ý lịch chụp cuối tuần...)"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50/90 dark:bg-zinc-800/70 border border-slate-200 dark:border-zinc-700 text-slate-900 dark:text-white placeholder:text-slate-400 outline-none focus:border-orange-500"
+                />
+                <div className="flex flex-wrap items-center gap-4 px-1">
+                  <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={announcementUrgent}
+                      onChange={e => setAnnouncementUrgent(e.target.checked)}
+                      className="w-4 h-4 rounded text-orange-600 focus:ring-orange-500"
+                    />
+                    <span className="font-semibold text-amber-600 dark:text-amber-400">Đánh dấu Khẩn / Quan trọng</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={announcementSendTelegram}
+                      onChange={e => setAnnouncementSendTelegram(e.target.checked)}
+                      className="w-4 h-4 rounded text-sky-600 focus:ring-sky-500"
+                    />
+                    <span className="font-semibold text-sky-600 dark:text-sky-400">Gửi kèm Group Telegram</span>
+                  </label>
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-2.5">
+                <textarea
+                  required
+                  rows={2}
+                  value={announcementContent}
+                  onChange={e => setAnnouncementContent(e.target.value)}
+                  placeholder="Nội dung chi tiết gửi toàn thể thợ chụp, MUA và hậu kỳ..."
+                  className="flex-1 px-3.5 py-2.5 rounded-xl bg-slate-50/90 dark:bg-zinc-800/70 border border-slate-200 dark:border-zinc-700 text-slate-900 dark:text-white placeholder:text-slate-400 outline-none focus:border-orange-500 resize-none"
+                />
+                <button
+                  type="submit"
+                  disabled={isPostingAnnouncement}
+                  className="px-5 py-2.5 rounded-xl bg-orange-600 hover:bg-orange-500 disabled:opacity-50 text-white font-bold flex items-center justify-center gap-2 shadow-xs transition-all cursor-pointer shrink-0 self-end sm:self-stretch"
+                >
+                  {isPostingAnnouncement ? <Loader2 className="w-4 h-4 animate-spin" /> : <BellRing className="w-4 h-4" />}
+                  <span>Đăng Thông Báo</span>
+                </button>
+              </div>
+            </form>
+
+            {announcements.length > 0 && (
+              <div className="pt-2 space-y-2 max-h-56 overflow-y-auto">
+                {announcements.map(item => (
+                  <div
+                    key={item.id}
+                    className={`p-3 rounded-xl border flex items-start justify-between gap-3 text-xs ${
+                      item.is_urgent
+                        ? 'bg-amber-50/70 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/30'
+                        : 'bg-slate-50/70 dark:bg-zinc-800/50 border-slate-200/80 dark:border-zinc-700'
+                    }`}
+                  >
+                    <div className="space-y-0.5 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-bold text-slate-900 dark:text-white">{item.title}</span>
+                        {item.is_urgent && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-700 dark:text-amber-300 font-bold">
+                            Quan trọng
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-slate-600 dark:text-zinc-300 text-[11px] leading-relaxed">{item.content}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteAnnouncement(item.id)}
+                      className="text-[11px] text-slate-400 hover:text-rose-500 px-2 py-1 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 shrink-0 cursor-pointer"
+                    >
+                      Xóa
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Modal Mời Nhân Sự Mới */}

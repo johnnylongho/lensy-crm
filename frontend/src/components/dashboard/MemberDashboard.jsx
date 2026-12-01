@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import {
   Calendar,
@@ -21,6 +21,7 @@ import {
 import { formatCurrencyVND } from '../../utils/currency';
 import { useWorkspace } from '../../context/WorkspaceContext';
 import { useAuth } from '../../context/AuthContext';
+import { supabase, isSupabaseConfigured } from '../../lib/supabase';
 
 export const MemberDashboard = ({
   events = [],
@@ -54,36 +55,54 @@ export const MemberDashboard = ({
     return sum + (e.packagePrice ? Math.round(e.packagePrice * 0.15) : 500000);
   }, 0);
 
-  // Danh sách thông báo nội bộ từ quản lý Studio
-  const studioAnnouncements = [
-    {
-      id: 1,
-      title: '📌 Lưu ý chuẩn bị thiết bị mùa cao điểm cưới',
-      sender: currentStudio?.name || 'Quản Lý Studio',
-      time: 'Hôm nay 08:30',
-      urgent: true,
-      content:
-        'Tất cả thợ ảnh chính và phụ vui lòng kiểm tra pin, sạc đôi và định dạng thẻ nhớ kép trước giờ xuất phát 30 phút. Trả thiết bị về tủ chống ẩm ngay sau ca chụp.',
-    },
-    {
-      id: 2,
-      title: '🎉 Thưởng chỉ tiêu xuất sắc quý',
-      sender: 'Kế toán & Nhân sự',
-      time: 'Hôm qua 16:45',
-      urgent: false,
-      content:
-        'Ekip hoàn thành trên 15 show đúng hạn và nhận đánh giá 5 sao từ khách hàng sẽ được thưởng 1.500.000đ trực tiếp vào kỳ lương ngày 25.',
-    },
-    {
-      id: 3,
-      title: '📸 Quy chuẩn lưu trữ file RAW & Bàn giao ảnh',
-      sender: 'Trưởng nhóm Hậu kỳ',
-      time: '12/10/2026',
-      urgent: false,
-      content:
-        'Upload đầy đủ file gốc lên Google Drive Studio trong vòng 12h sau buổi chụp để bộ phận Proofing gửi link cho khách chọn ảnh kịp thời.',
-    },
-  ];
+  // Danh sách thông báo nội bộ thực tế từ quản lý Studio (studio_announcements)
+  const [studioAnnouncements, setStudioAnnouncements] = useState([]);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured || !currentStudio?.id) {
+      setStudioAnnouncements([]);
+      return;
+    }
+
+    let cancelled = false;
+    const loadAnnouncements = async () => {
+      try {
+        const { data, error } = await supabase
+          .from('studio_announcements')
+          .select('*')
+          .eq('studio_id', currentStudio.id)
+          .order('created_at', { ascending: false })
+          .limit(10);
+
+        if (!error && data && !cancelled) {
+          setStudioAnnouncements(
+            data.map(item => ({
+              id: item.id,
+              title: item.title,
+              sender: item.sender_name || currentStudio.name || 'Quản Lý Studio',
+              time: item.created_at
+                ? new Date(item.created_at).toLocaleString('vi-VN', {
+                    day: '2-digit',
+                    month: '2-digit',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })
+                : '',
+              urgent: Boolean(item.is_urgent),
+              content: item.content,
+            }))
+          );
+        }
+      } catch {
+        // ignore if table not yet created
+      }
+    };
+
+    loadAnnouncements();
+    return () => {
+      cancelled = true;
+    };
+  }, [currentStudio?.id, currentStudio?.name]);
 
   return (
     <div className="w-full space-y-6">
@@ -242,12 +261,17 @@ export const MemberDashboard = ({
               <span>Thông Báo Từ Quản Lý Studio</span>
             </div>
             <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-700 dark:text-amber-300">
-              3 thông báo
+              {studioAnnouncements.length} thông báo
             </span>
           </div>
 
           <div className="space-y-3.5">
-            {studioAnnouncements.map(notice => (
+            {studioAnnouncements.length === 0 ? (
+              <div className="p-6 rounded-3xl border border-dashed border-slate-200 dark:border-zinc-800 bg-white/60 dark:bg-white/5 text-center text-xs text-slate-400">
+                Chưa có thông báo mới nào từ Quản lý Studio.
+              </div>
+            ) : (
+              studioAnnouncements.map(notice => (
               <div
                 key={notice.id}
                 className={`p-4 rounded-3xl border transition-all ${
@@ -273,7 +297,8 @@ export const MemberDashboard = ({
                   </span>
                 </div>
               </div>
-            ))}
+            ))
+            )}
           </div>
 
           {/* Quick Help Card */}

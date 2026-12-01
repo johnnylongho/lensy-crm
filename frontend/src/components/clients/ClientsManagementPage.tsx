@@ -32,6 +32,17 @@ import {
 
 const MOCK_CLIENTS_DATA: ClientProfileData[] = [];
 
+function getClientInitials(name: string): string {
+  const words = (name || '')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (words.length === 0) return 'KH';
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return `${words[0][0]}${words[words.length - 1][0]}`.toUpperCase();
+}
+
 export const ClientsManagementPage: React.FC = () => {
   const { user } = useAuth();
   const { currentStudio } = useWorkspace();
@@ -495,8 +506,9 @@ export const ClientsManagementPage: React.FC = () => {
                 : 'text-amber-600 dark:text-amber-400 hover:text-amber-700 dark:hover:text-amber-300'
             }`}
           >
-            <span>👑 VIP</span>
-            <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-sans ${filterTier === 'vip' ? 'bg-white/20 text-white' : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'}`}>
+            <Crown className="w-3.5 h-3.5" />
+            <span>VIP</span>
+            <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-sans tabular-nums ${filterTier === 'vip' ? 'bg-white/20 text-white' : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'}`}>
               {kpiStats.vipCount}
             </span>
           </button>
@@ -510,8 +522,9 @@ export const ClientsManagementPage: React.FC = () => {
                 : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
-            <span>🥈 Thân Thiết</span>
-            <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-sans ${filterTier === 'regular' ? 'bg-white/20 text-white' : 'bg-slate-200 dark:bg-zinc-700 text-slate-600 dark:text-zinc-300'}`}>
+            <Award className="w-3.5 h-3.5" />
+            <span>Thân Thiết</span>
+            <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-sans tabular-nums ${filterTier === 'regular' ? 'bg-white/20 text-white' : 'bg-slate-200 dark:bg-zinc-700 text-slate-600 dark:text-zinc-300'}`}>
               {kpiStats.regularCount}
             </span>
           </button>
@@ -525,8 +538,9 @@ export const ClientsManagementPage: React.FC = () => {
                 : 'text-rose-500 dark:text-rose-400 hover:text-rose-600 dark:hover:text-rose-300'
             }`}
           >
-            <span>⏳ Còn Nợ</span>
-            <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-sans ${filterTier === 'debt' ? 'bg-white/20 text-white' : 'bg-rose-500/15 text-rose-500 dark:text-rose-400'}`}>
+            <AlertCircle className="w-3.5 h-3.5" />
+            <span>Còn Nợ</span>
+            <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-sans tabular-nums ${filterTier === 'debt' ? 'bg-white/20 text-white' : 'bg-rose-500/15 text-rose-500 dark:text-rose-400'}`}>
               {kpiStats.debtCount}
             </span>
           </button>
@@ -536,9 +550,9 @@ export const ClientsManagementPage: React.FC = () => {
       {/* 1. MÀN HÌNH DESKTOP: BẢNG DỮ LIỆU TẬN DỤNG TOÀN DIỆN CHIỀU NGANG */}
       <div className="hidden md:block rounded-2xl border border-slate-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 overflow-hidden shadow-xs">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse">
+          <table className="w-full text-left text-xs border-collapse font-sans">
             <thead>
-              <tr className="bg-slate-50/75 dark:bg-zinc-900/75 border-b border-slate-200/80 dark:border-zinc-800 text-[11px] font-extrabold uppercase tracking-wider text-slate-400 dark:text-zinc-500 font-mono">
+              <tr className="bg-slate-50/80 dark:bg-zinc-900/75 border-b border-slate-200/80 dark:border-zinc-800 text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500">
                 <th className="py-3 px-4">Khách Hàng</th>
                 <th className="py-3 px-4">Số Điện Thoại</th>
                 <th className="py-3 px-4 text-center">Hạng Khách</th>
@@ -577,43 +591,46 @@ export const ClientsManagementPage: React.FC = () => {
                 </tr>
               ) : (
                 filteredClients.map(client => {
-                  const initials = client.name
-                    .split(' ')
-                    .filter(Boolean)
-                    .slice(-2)
-                    .map(w => w[0]?.toUpperCase())
-                    .join('') || 'KH';
-
+                  const initials = getClientInitials(client.name);
                   const cleanPhone = client.phone.replace(/[^0-9]/g, '');
 
                   return (
                     <tr
                       key={client.id}
                       onClick={() => handleOpenClientProfile(client)}
-                      className="hover:bg-slate-100/70 dark:hover:bg-slate-800/50 cursor-pointer transition-colors group"
+                      className="hover:bg-slate-50/90 dark:hover:bg-zinc-800/40 cursor-pointer transition-colors group"
                     >
                       {/* Cột 1: Tên & Email */}
-                      <td className="py-3 px-4">
+                      <td className="py-3.5 px-4">
                         <div className="flex items-center gap-3">
-                          <div
-                            className={`w-9 h-9 rounded-xl flex items-center justify-center font-bold text-xs flex-shrink-0 ${
-                              client.isVip
-                                ? 'bg-gradient-to-br from-amber-400 to-yellow-600 text-slate-950 shadow-md ring-2 ring-amber-500/30'
-                                : 'bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
-                            }`}
-                          >
-                            {initials}
+                          <div className="relative flex-shrink-0">
+                            <div
+                              className={`w-9 h-9 rounded-full flex items-center justify-center font-bold text-xs tracking-tight ${
+                                client.isVip
+                                  ? 'bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-200/90 dark:border-amber-500/30'
+                                  : client.tier === 'regular'
+                                  ? 'bg-orange-50/80 dark:bg-orange-500/10 text-orange-700 dark:text-orange-300 border border-orange-200/70 dark:border-orange-500/20'
+                                  : 'bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 border border-slate-200/80 dark:border-zinc-700'
+                              }`}
+                            >
+                              {initials}
+                            </div>
+                            {client.isVip && (
+                              <span className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-amber-500 text-white flex items-center justify-center shadow-2xs ring-2 ring-white dark:ring-zinc-900">
+                                <Crown className="w-2 h-2" />
+                              </span>
+                            )}
                           </div>
                           <div className="min-w-0">
-                            <span className="font-medium text-gray-900 dark:text-white text-sm group-hover:text-amber-600 dark:group-hover:text-amber-400 transition-colors block truncate max-w-[200px]">
+                            <span className="font-bold text-slate-900 dark:text-white text-xs sm:text-[13px] group-hover:text-orange-600 dark:group-hover:text-orange-400 transition-colors block truncate max-w-[200px]">
                               {client.name}
                             </span>
                             {client.email ? (
-                              <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate block max-w-[200px]">
+                              <span className="text-[11px] text-slate-500 dark:text-zinc-400 truncate block max-w-[200px]">
                                 {client.email}
                               </span>
                             ) : (
-                              <span className="text-[10px] text-slate-400 dark:text-slate-600 italic">
+                              <span className="text-[11px] text-slate-400 dark:text-zinc-500">
                                 Chưa có email
                               </span>
                             )}
@@ -622,13 +639,13 @@ export const ClientsManagementPage: React.FC = () => {
                       </td>
 
                       {/* Cột 2: SĐT kèm nút copy */}
-                      <td className="py-3 px-4 font-mono text-slate-700 dark:text-slate-300">
+                      <td className="py-3.5 px-4 font-sans tabular-nums font-medium text-slate-700 dark:text-zinc-300">
                         <div className="flex items-center gap-1.5">
                           <span>{client.phone}</span>
                           <button
                             type="button"
                             onClick={e => handleCopyPhone(client.phone, e)}
-                            className="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-400 hover:text-slate-700 dark:hover:text-white transition-colors"
+                            className="p-1 rounded-md hover:bg-slate-200/70 dark:hover:bg-zinc-700 text-slate-400 hover:text-slate-700 dark:hover:text-white transition-colors cursor-pointer"
                             title="Sao chép số điện thoại"
                           >
                             {copiedPhone === client.phone ? (
@@ -640,54 +657,54 @@ export const ClientsManagementPage: React.FC = () => {
                         </div>
                       </td>
 
-                      {/* Cột 3: Hạng VIP Gamification */}
-                      <td className="py-3 px-4 text-center">
+                      {/* Cột 3: Hạng VIP */}
+                      <td className="py-3.5 px-4 text-center">
                         {client.isVip ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-black bg-gradient-to-r from-amber-500/20 via-yellow-500/20 to-amber-500/20 border border-amber-500/50 text-amber-600 dark:text-amber-300 shadow-sm animate-pulse-subtle">
-                            <span>👑</span>
-                            <span>VIP GOLD</span>
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-50 dark:bg-amber-500/15 border border-amber-200/90 dark:border-amber-500/30 text-amber-700 dark:text-amber-300">
+                            <Crown className="w-3 h-3 text-amber-500" />
+                            <span>VIP Gold</span>
                           </span>
                         ) : client.tier === 'regular' ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300">
-                            <span>🥈</span>
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-sky-50 dark:bg-sky-500/10 border border-sky-200/80 dark:border-sky-500/25 text-sky-700 dark:text-sky-300">
+                            <Award className="w-3 h-3 text-sky-500" />
                             <span>Thân Thiết</span>
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-slate-100 dark:bg-slate-800/40 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-800">
-                            <span>🥉</span>
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-slate-100 dark:bg-zinc-800 border border-slate-200/80 dark:border-zinc-700 text-slate-600 dark:text-zinc-300">
+                            <Sparkles className="w-3 h-3 text-slate-400" />
                             <span>Mới</span>
                           </span>
                         )}
                       </td>
 
                       {/* Cột 4: Số Lần Chụp */}
-                      <td className="py-3 px-4 text-center font-mono">
-                        <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold text-slate-800 dark:text-white text-xs">
+                      <td className="py-3.5 px-4 text-center font-sans tabular-nums">
+                        <span className="inline-flex items-center justify-center min-w-[28px] h-7 px-2 rounded-lg bg-slate-100/90 dark:bg-zinc-800 border border-slate-200/80 dark:border-zinc-700 font-bold text-slate-800 dark:text-white text-xs">
                           {client.totalBookings}
                         </span>
                       </td>
 
                       {/* Cột 5: Tổng Chi Tiêu (LTV) */}
-                      <td className="py-3 px-4 text-right font-mono">
-                        <span className="font-extrabold text-sm text-emerald-600 dark:text-emerald-400">
+                      <td className="py-3.5 px-4 text-right font-sans tabular-nums">
+                        <span className="font-bold text-[13px] text-emerald-600 dark:text-emerald-400">
                           {client.totalSpent.toLocaleString('vi-VN')} đ
                         </span>
                         {client.totalRemainingDebt > 0 && (
-                          <span className="block text-[10px] text-rose-500 dark:text-rose-400 font-medium">
+                          <span className="block text-[11px] text-rose-500 dark:text-rose-400 font-medium mt-0.5">
                             Nợ: {client.totalRemainingDebt.toLocaleString('vi-VN')} đ
                           </span>
                         )}
                       </td>
 
                       {/* Cột 6: Show Gần Nhất */}
-                      <td className="py-3 px-4 text-slate-600 dark:text-slate-400">
+                      <td className="py-3.5 px-4 font-sans tabular-nums text-slate-600 dark:text-zinc-400">
                         {client.lastBookingDate ? (
-                          <div className="flex items-center gap-1.5 text-[11px]">
-                            <Calendar className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400 flex-shrink-0" />
+                          <div className="flex items-center gap-1.5 text-xs font-medium">
+                            <Calendar className="w-3.5 h-3.5 text-orange-500 flex-shrink-0" />
                             <span>{client.lastBookingDate}</span>
                           </div>
                         ) : (
-                          <span className="text-slate-400 dark:text-slate-600 italic text-[11px]">Chưa đặt lịch</span>
+                          <span className="text-slate-400 dark:text-zinc-500 text-xs">Chưa đặt lịch</span>
                         )}
                       </td>
 
@@ -756,38 +773,41 @@ export const ClientsManagementPage: React.FC = () => {
           </div>
         ) : (
           filteredClients.map(client => {
-            const initials = client.name
-              .split(' ')
-              .filter(Boolean)
-              .slice(-2)
-              .map(w => w[0]?.toUpperCase())
-              .join('') || 'KH';
-
+            const initials = getClientInitials(client.name);
             const cleanPhone = client.phone.replace(/[^0-9]/g, '');
 
             return (
               <div
                 key={client.id}
                 onClick={() => handleOpenClientProfile(client)}
-                className="p-4 rounded-2xl bg-white/70 dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-800 shadow-md space-y-3 cursor-pointer active:scale-[0.99] transition-all"
+                className="p-4 rounded-2xl bg-white dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-800 shadow-xs space-y-3 cursor-pointer active:scale-[0.99] transition-all font-sans"
               >
                 {/* Header Thẻ: Avatar, Tên, Hạng Khách */}
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
-                    <div
-                      className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold text-xs flex-shrink-0 ${
-                        client.isVip
-                          ? 'bg-gradient-to-br from-amber-400 to-yellow-600 text-slate-950 shadow-md ring-2 ring-amber-500/30'
-                          : 'bg-slate-800 border border-slate-700 text-slate-200'
-                      }`}
-                    >
-                      {initials}
+                    <div className="relative flex-shrink-0">
+                      <div
+                        className={`w-10 h-10 rounded-full flex items-center justify-center font-bold text-xs tracking-tight ${
+                          client.isVip
+                            ? 'bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-200/90 dark:border-amber-500/30'
+                            : client.tier === 'regular'
+                            ? 'bg-orange-50/80 dark:bg-orange-500/10 text-orange-700 dark:text-orange-300 border border-orange-200/70 dark:border-orange-500/20'
+                            : 'bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 border border-slate-200/80 dark:border-zinc-700'
+                        }`}
+                      >
+                        {initials}
+                      </div>
+                      {client.isVip && (
+                        <span className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-amber-500 text-white flex items-center justify-center shadow-2xs ring-2 ring-white dark:ring-zinc-900">
+                          <Crown className="w-2 h-2" />
+                        </span>
+                      )}
                     </div>
                     <div className="min-w-0">
                       <h3 className="font-bold text-slate-900 dark:text-white text-sm truncate">
                         {client.name}
                       </h3>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                      <p className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
                         {client.email || 'Chưa có email'}
                       </p>
                     </div>
@@ -795,39 +815,42 @@ export const ClientsManagementPage: React.FC = () => {
 
                   {/* Badge Hạng */}
                   {client.isVip ? (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-black bg-gradient-to-r from-amber-500/20 via-yellow-500/20 to-amber-500/20 border border-amber-500/50 text-amber-500 dark:text-amber-300 flex-shrink-0">
-                      <span>👑 VIP</span>
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 dark:bg-amber-500/15 border border-amber-200/90 dark:border-amber-500/30 text-amber-700 dark:text-amber-300 flex-shrink-0">
+                      <Crown className="w-3 h-3 text-amber-500" />
+                      <span>VIP Gold</span>
                     </span>
                   ) : client.tier === 'regular' ? (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 flex-shrink-0">
-                      <span>🥈 Thân Thiết</span>
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-sky-50 dark:bg-sky-500/10 border border-sky-200/80 dark:border-sky-500/25 text-sky-700 dark:text-sky-300 flex-shrink-0">
+                      <Award className="w-3 h-3 text-sky-500" />
+                      <span>Thân Thiết</span>
                     </span>
                   ) : (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-slate-100 dark:bg-slate-800/40 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-800 flex-shrink-0">
-                      <span>🥉 Mới</span>
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 border border-slate-200/80 dark:border-zinc-700 flex-shrink-0">
+                      <Sparkles className="w-3 h-3 text-slate-400" />
+                      <span>Mới</span>
                     </span>
                   )}
                 </div>
 
                 {/* Metrics 2 Cột: LTV & Số Lần Chụp */}
-                <div className="grid grid-cols-2 gap-2 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/60 dark:border-slate-800/60 text-xs">
+                <div className="grid grid-cols-2 gap-2 p-2.5 rounded-xl bg-slate-50 dark:bg-zinc-800/50 border border-slate-200/60 dark:border-zinc-800 text-xs font-sans tabular-nums">
                   <div>
                     <span className="text-[10px] text-slate-400 block font-medium">Tổng LTV Chi Tiêu:</span>
-                    <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400 text-xs">
+                    <span className="font-bold text-emerald-600 dark:text-emerald-400 text-xs">
                       {client.totalSpent.toLocaleString('vi-VN')} đ
                     </span>
                   </div>
                   <div>
                     <span className="text-[10px] text-slate-400 block font-medium">Số Lần Chụp:</span>
-                    <span className="font-mono font-bold text-slate-800 dark:text-white text-xs">
+                    <span className="font-bold text-slate-800 dark:text-white text-xs">
                       {client.totalBookings} show
                     </span>
                   </div>
                 </div>
 
                 {/* Footer Thẻ: Số Điện Thoại & Thao Tác Nhanh */}
-                <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100 dark:border-slate-800/60">
-                  <div className="flex items-center gap-1.5 text-xs font-mono text-slate-600 dark:text-slate-300">
+                <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100 dark:border-zinc-800">
+                  <div className="flex items-center gap-1.5 text-xs font-sans tabular-nums text-slate-600 dark:text-zinc-300">
                     <Phone className="w-3.5 h-3.5 text-slate-400" />
                     <span>{client.phone}</span>
                     <button

@@ -230,6 +230,12 @@ export const DashboardLayout: React.FC = () => {
               isActive: location.pathname === '/dashboard' && location.search.includes('view=studio'),
             },
             {
+              to: '/dashboard/gears',
+              label: 'Kho Thiết Bị Studio',
+              icon: SlidersHorizontal,
+              isActive: location.pathname.startsWith('/dashboard/gears'),
+            },
+            {
               to: '/dashboard/payroll',
               label: 'Bảng Lương & Thù Lao (My Payroll)',
               icon: DollarSign,
@@ -278,6 +284,12 @@ export const DashboardLayout: React.FC = () => {
               label: 'Khách Hàng',
               icon: Users,
               isActive: location.pathname.startsWith('/dashboard/clients'),
+            },
+            {
+              to: '/dashboard/gears',
+              label: 'Thiết Bị',
+              icon: SlidersHorizontal,
+              isActive: location.pathname.startsWith('/dashboard/gears'),
             },
             ...(isSuperAdmin
               ? [

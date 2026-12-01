@@ -181,15 +181,8 @@ export function App() {
             {/* Trang Quản Lý Hồ Sơ Khách Hàng (Client CRM & LTV) */}
             <Route path="/dashboard/clients" element={<ClientsManagementPage />} />
 
-            {/* Trang Quản Lý Thiết Bị Studio (Khóa cứng với Freelancer - Strict RBAC) */}
-            <Route
-              path="/dashboard/gears"
-              element={
-                <ProtectedRoute disallowFreelancer={true} redirectTo="/dashboard">
-                  <GearsManagementPage />
-                </ProtectedRoute>
-              }
-            />
+            {/* Trang Quản Lý Thiết Bị (Freelancer quản lý máy cá nhân, Ekip xem kho chung, Admin quản lý toàn quyền) */}
+            <Route path="/dashboard/gears" element={<GearsManagementPage />} />
 
             {/* Trang Quản Lý Gói Dịch Vụ & Bảng Giá (Khóa cứng với Freelancer - Strict RBAC) */}
             <Route

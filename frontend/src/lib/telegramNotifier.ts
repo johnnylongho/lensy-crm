@@ -262,3 +262,63 @@ export const notifyResourceConflict = async (
 
   return sendTelegramNotification(text, studioId);
 };
+
+/**
+ * Đồng bộ cấu hình Telegram từ dữ liệu Studio trên Supabase xuống cache localStorage
+ * giúp mọi thiết bị / trình duyệt của Studio đều dùng chung cấu hình.
+ */
+export const syncTelegramConfigFromStudio = (studio?: any | null): void => {
+  if (!studio?.id) return;
+  if (!studio.telegram_bot_token && !studio.telegram_chat_id && studio.telegram_enabled === undefined) {
+    return;
+  }
+  const existing = getTelegramConfig(studio.id);
+  const settings = (studio.telegram_settings && typeof studio.telegram_settings === 'object')
+    ? studio.telegram_settings
+    : {};
+  saveTelegramConfig(
+    {
+      ...existing,
+      ...settings,
+      botToken: studio.telegram_bot_token ?? existing.botToken,
+      chatId: studio.telegram_chat_id ?? existing.chatId,
+      isEnabled:
+        typeof studio.telegram_enabled === 'boolean'
+          ? studio.telegram_enabled
+          : existing.isEnabled,
+    },
+    studio.id
+  );
+};
+
+/**
+ * Mẫu thông báo: Thông báo chung từ Quản lý Studio gửi cho toàn bộ Ekip qua Group Telegram
+ */
+export const notifyStudioAnnouncement = async (
+  announcement: {
+    title: string;
+    content: string;
+    isUrgent?: boolean;
+    senderName?: string;
+  },
+  studioId?: string | null,
+  studioName = 'Lensy Studio'
+) => {
+  const config = getTelegramConfig(studioId);
+  if (!config.isEnabled || !config.botToken.trim() || !config.chatId.trim()) {
+    return { success: false, message: 'Telegram Studio chưa được kích hoạt.' };
+  }
+
+  const header = announcement.isUrgent
+    ? '🚨 <b>THÔNG BÁO KHẨN TỪ QUẢN LÝ STUDIO</b>'
+    : '📢 <b>THÔNG BÁO CHUNG TỪ QUẢN LÝ STUDIO</b>';
+
+  const text =
+    `${header}\n\n` +
+    `📌 <b>${announcement.title}</b>\n` +
+    `${announcement.content}\n\n` +
+    `👤 <b>Người gửi:</b> ${announcement.senderName || 'Quản lý Studio'}\n` +
+    `🏢 <i>${studioName}</i>`;
+
+  return sendTelegramNotification(text, studioId);
+};

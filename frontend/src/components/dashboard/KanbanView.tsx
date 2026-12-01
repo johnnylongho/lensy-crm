@@ -11,6 +11,7 @@ import { CompletedShootsHistoryModal } from './CompletedShootsHistoryModal';
 import { getCategoryConfig } from '../../utils/categoryConfig';
 import { formatShowCode } from '../../utils/showCode';
 import { VerifiedBadge } from '../common/VerifiedBadge';
+import { UserAvatar } from '../common/UserAvatar';
 import {
   DndContext,
   DragOverlay,
@@ -251,19 +252,14 @@ const CompactKanbanCardContent: React.FC<{
             <div className="flex items-center -space-x-1.5 flex-shrink-0">
               {item.photographer && (
                 <div className="relative shrink-0">
-                  <div
-                    className="w-[18px] h-[18px] min-w-[18px] min-h-[18px] max-w-[18px] max-h-[18px] rounded-full overflow-hidden border border-orange-400/80 bg-orange-100 shadow-2xs shrink-0"
+                  <UserAvatar
+                    src={item.photographer.avatar_url}
+                    name={item.photographer?.full_name || 'Thợ ảnh'}
+                    className="w-[18px] h-[18px] min-w-[18px] min-h-[18px] max-w-[18px] max-h-[18px]"
+                    iconClassName="w-2.5 h-2.5"
+                    textClassName="text-[7px] font-bold"
                     title={`Thợ chụp: ${item.photographer?.full_name || 'Thợ ảnh'}${item.photographer?.is_verified ? ' (Đã xác thực)' : ''}`}
-                  >
-                    <img
-                      src={item.photographer.avatar_url || '/mirmia-logo.png'}
-                      alt={item.photographer?.full_name || 'Thợ ảnh'}
-                      className="w-full h-full object-cover block"
-                      onError={(e) => {
-                        (e.target as HTMLImageElement).src = '/mirmia-logo.png';
-                      }}
-                    />
-                  </div>
+                  />
                   {item.photographer.is_verified && (
                     <span className="absolute -bottom-0.5 -right-0.5 bg-white dark:bg-zinc-900 rounded-full flex items-center justify-center pointer-events-none">
                       <VerifiedBadge className="w-2 h-2" />
@@ -273,19 +269,14 @@ const CompactKanbanCardContent: React.FC<{
               )}
               {item.makeup_artist && (
                 <div className="relative shrink-0">
-                  <div
-                    className="w-[18px] h-[18px] min-w-[18px] min-h-[18px] max-w-[18px] max-h-[18px] rounded-full overflow-hidden border border-fuchsia-400/80 bg-fuchsia-100 shadow-2xs shrink-0"
+                  <UserAvatar
+                    src={item.makeup_artist.avatar_url}
+                    name={item.makeup_artist?.full_name || 'MUA'}
+                    className="w-[18px] h-[18px] min-w-[18px] min-h-[18px] max-w-[18px] max-h-[18px]"
+                    iconClassName="w-2.5 h-2.5"
+                    textClassName="text-[7px] font-bold"
                     title={`Thợ Makeup (MUA): ${item.makeup_artist?.full_name || 'MUA'}${item.makeup_artist?.is_verified ? ' (Đã xác thực)' : ''}`}
-                  >
-                    <img
-                      src={item.makeup_artist.avatar_url || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150'}
-                      alt={item.makeup_artist?.full_name || 'MUA'}
-                      className="w-full h-full object-cover block"
-                      onError={(e) => {
-                        (e.target as HTMLImageElement).src = '/mirmia-logo.png';
-                      }}
-                    />
-                  </div>
+                  />
                   {item.makeup_artist.is_verified && (
                     <span className="absolute -bottom-0.5 -right-0.5 bg-white dark:bg-zinc-900 rounded-full flex items-center justify-center pointer-events-none">
                       <VerifiedBadge className="w-2 h-2" />

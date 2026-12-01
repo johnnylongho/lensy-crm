@@ -38,6 +38,11 @@ import {
 } from 'lucide-react';
 
 import { POPULAR_VIETNAMESE_BANKS } from '../../utils/vietqr';
+import {
+  getTelegramConfig,
+  saveTelegramConfig,
+  testTelegramConnection,
+} from '../../lib/telegramNotifier';
 
 const POPULAR_BANKS = POPULAR_VIETNAMESE_BANKS.map(b => b.name);
 
@@ -109,6 +114,12 @@ export const SettingsPage: React.FC = () => {
   const [selectedStudioToJoin, setSelectedStudioToJoin] = useState<Studio | null>(null);
   const [isSearchingStudios, setIsSearchingStudios] = useState(false);
   const [isJoiningStudio, setIsJoiningStudio] = useState(false);
+
+  // Personal Telegram Bot state (cho Freelancer & Thành viên)
+  const [tgBotToken, setTgBotToken] = useState(() => getTelegramConfig(null).botToken);
+  const [tgChatId, setTgChatId] = useState(() => getTelegramConfig(null).chatId);
+  const [tgEnabled, setTgEnabled] = useState(() => getTelegramConfig(null).isEnabled);
+  const [isTestingTg, setIsTestingTg] = useState(false);
 
   // Toast state
   const [toast, setToast] = useState<{
@@ -780,6 +791,7 @@ export const SettingsPage: React.FC = () => {
               username: cleanUsername,
               studio_name: studioName.trim() || undefined,
               phone: phone.trim() || undefined,
+              avatar_url: avatarUrl.trim() || null,
             },
           });
         } catch (authMetaErr) {
@@ -1260,8 +1272,8 @@ export const SettingsPage: React.FC = () => {
                       Hủy yêu cầu
                     </button>
                   </div>
-                  <div className="p-3 rounded-lg bg-black/30 border border-white/5 text-[11px] text-slate-300 leading-relaxed">
-                    ⚠️ <strong>Lưu ý quan trọng:</strong> Trong lúc yêu cầu đang ở trạng thái <em>Pending</em>, profile công khai (<code className="text-amber-400">/book/{username}</code>) của bạn vẫn duy trì tên và logo cá nhân, <strong>chưa được phép hiển thị</strong> logo hoặc tên của Studio đó cho đến khi Admin phê duyệt.
+                  <div className="p-3 rounded-xl bg-amber-50/90 dark:bg-black/30 border border-amber-200/80 dark:border-white/5 text-[11px] text-amber-900 dark:text-slate-300 leading-relaxed">
+                    ⚠️ <strong>Lưu ý quan trọng:</strong> Trong lúc yêu cầu đang ở trạng thái <em>Pending</em>, profile công khai (<code className="text-orange-600 dark:text-amber-400 font-semibold">/book/{activeUsername}</code>) của bạn vẫn duy trì tên và logo cá nhân, <strong>chưa được phép hiển thị</strong> logo hoặc tên của Studio đó cho đến khi Admin phê duyệt.
                   </div>
                 </div>
               )}
@@ -1704,6 +1716,105 @@ export const SettingsPage: React.FC = () => {
               <p className="text-slate-600 dark:text-slate-400">
                 2. Tính năng <strong className="text-amber-600 dark:text-amber-400">Trợ Lý Nhắc Nợ</strong> tại Dashboard sẽ tự động điền STK này vào mẫu tin nhắn đòi nợ khi bạn bấm Copy sang Zalo.
               </p>
+            </div>
+          </div>
+        </div>
+
+        {/* ==================================================================== */}
+        {/* SECTION 4: KẾT NỐI TELEGRAM CÁ NHÂN (CHO FREELANCER & EKIP)         */}
+        {/* ==================================================================== */}
+        <div className="p-5 sm:p-7 rounded-2xl bg-white dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-800 shadow-xs space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-200/60 dark:border-white/10">
+            <div className="flex items-center gap-2.5">
+              <Send className="w-5 h-5 text-sky-500" />
+              <div>
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wider">
+                  4. Kết Nối Telegram Cá Nhân (Nhận Báo Lịch & Tiền Cọc)
+                </h2>
+                <p className="text-[11px] text-slate-500 dark:text-white/50">
+                  Nhận thông báo tức thì về điện thoại khi có khách đặt lịch mới hoặc chuyển khoản cọc VietQR
+                </p>
+              </div>
+            </div>
+
+            <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={tgEnabled}
+                onChange={e => {
+                  const enabled = e.target.checked;
+                  setTgEnabled(enabled);
+                  saveTelegramConfig(
+                    { ...getTelegramConfig(null), botToken: tgBotToken.trim(), chatId: tgChatId.trim(), isEnabled: enabled },
+                    null
+                  );
+                }}
+                className="w-4 h-4 rounded text-orange-600 focus:ring-orange-500"
+              />
+              <span className="text-xs font-bold text-slate-700 dark:text-zinc-200">
+                {tgEnabled ? 'Đang bật' : 'Tạm tắt'}
+              </span>
+            </label>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                Telegram Bot Token
+              </label>
+              <input
+                type="text"
+                value={tgBotToken}
+                onChange={e => {
+                  const val = e.target.value;
+                  setTgBotToken(val);
+                  saveTelegramConfig(
+                    { ...getTelegramConfig(null), botToken: val.trim(), chatId: tgChatId.trim(), isEnabled: tgEnabled },
+                    null
+                  );
+                }}
+                placeholder="VD: 123456789:ABCdefGHIjklMNOpqrs..."
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-100/90 dark:bg-black/40 border border-slate-200 dark:border-white/10 focus:border-sky-400 focus:ring-1 focus:ring-sky-400 text-xs font-mono text-slate-900 dark:text-white outline-none"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                Chat ID Cá Nhân (hoặc ID Group)
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={tgChatId}
+                  onChange={e => {
+                    const val = e.target.value;
+                    setTgChatId(val);
+                    saveTelegramConfig(
+                      { ...getTelegramConfig(null), botToken: tgBotToken.trim(), chatId: val.trim(), isEnabled: tgEnabled },
+                      null
+                    );
+                  }}
+                  placeholder="VD: 987654321"
+                  className="flex-1 px-3.5 py-2.5 rounded-xl bg-slate-100/90 dark:bg-black/40 border border-slate-200 dark:border-white/10 focus:border-sky-400 focus:ring-1 focus:ring-sky-400 text-xs font-mono text-slate-900 dark:text-white outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={isTestingTg}
+                  onClick={async () => {
+                    setIsTestingTg(true);
+                    saveTelegramConfig(
+                      { ...getTelegramConfig(null), botToken: tgBotToken.trim(), chatId: tgChatId.trim(), isEnabled: tgEnabled },
+                      null
+                    );
+                    const res = await testTelegramConnection(tgBotToken, tgChatId, fullName || 'Lensy Freelancer');
+                    setIsTestingTg(false);
+                    setToast({ type: res.success ? 'success' : 'error', message: res.message });
+                  }}
+                  className="px-3.5 py-2.5 rounded-xl bg-sky-50 hover:bg-sky-100 dark:bg-sky-500/15 dark:hover:bg-sky-500/25 border border-sky-200 dark:border-sky-500/30 text-sky-700 dark:text-sky-300 text-xs font-bold shrink-0 cursor-pointer transition-colors disabled:opacity-50"
+                >
+                  {isTestingTg ? 'Đang test...' : 'Test Bot'}
+                </button>
+              </div>
             </div>
           </div>
         </div>

@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback, use
 import { useAuth, AccountType } from './AuthContext';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { Studio, StudioRole, UserRole } from '../types';
+import { syncTelegramConfigFromStudio } from '../lib/telegramNotifier';
 
 export const isValidUuid = (value?: string | null): boolean => {
   if (!value) return false;
@@ -265,6 +266,9 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }
 
       // Cập nhật State từ DB (Không có bất kỳ override nào từ LocalStorage)
+      if (resolvedStudio) {
+        syncTelegramConfigFromStudio(resolvedStudio);
+      }
       setCurrentStudio(resolvedStudio);
       setUserStudios(resolvedUserStudios);
       setStudioRole(resolvedStudioRole);

@@ -720,7 +720,7 @@ export const CreateQuoteModal: React.FC<Props> = ({
                     required
                     value={eventDate}
                     onChange={e => setEventDate(e.target.value)}
-                    className="w-full bg-slate-50/90 dark:bg-zinc-800/80 border border-slate-200 dark:border-zinc-700 rounded-xl px-3.5 py-2.5 text-slate-900 dark:text-white font-mono focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 text-xs transition-all"
+                    className="w-full bg-slate-50/90 dark:bg-zinc-800/80 border border-slate-200 dark:border-zinc-700 hover:border-slate-300 dark:hover:border-zinc-600 rounded-xl px-3.5 py-2.5 text-slate-900 dark:text-white font-mono [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 text-xs transition-all"
                   />
                 </div>
 
@@ -733,13 +733,13 @@ export const CreateQuoteModal: React.FC<Props> = ({
                       type="time"
                       value={startTime}
                       onChange={e => setStartTime(e.target.value)}
-                      className="bg-slate-50/90 dark:bg-zinc-800/80 border border-slate-200 dark:border-zinc-700 rounded-xl px-2.5 py-2.5 text-slate-900 dark:text-white font-mono text-center focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 text-xs transition-all"
+                      className="bg-slate-50/90 dark:bg-zinc-800/80 border border-slate-200 dark:border-zinc-700 hover:border-slate-300 dark:hover:border-zinc-600 rounded-xl px-2.5 py-2.5 text-slate-900 dark:text-white font-mono text-center [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 text-xs transition-all"
                     />
                     <input
                       type="time"
                       value={endTime}
                       onChange={e => setEndTime(e.target.value)}
-                      className="bg-slate-50/90 dark:bg-zinc-800/80 border border-slate-200 dark:border-zinc-700 rounded-xl px-2.5 py-2.5 text-slate-900 dark:text-white font-mono text-center focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 text-xs transition-all"
+                      className="bg-slate-50/90 dark:bg-zinc-800/80 border border-slate-200 dark:border-zinc-700 hover:border-slate-300 dark:hover:border-zinc-600 rounded-xl px-2.5 py-2.5 text-slate-900 dark:text-white font-mono text-center [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 text-xs transition-all"
                     />
                   </div>
                 </div>

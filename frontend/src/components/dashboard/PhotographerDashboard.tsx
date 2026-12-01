@@ -3,7 +3,6 @@ import { useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { parseISO } from 'date-fns';
 import { DebtReminderModal } from './DebtReminderModal';
-import { CreateQuoteModal } from './CreateQuoteModal';
 import { WebhookSimulatorModal } from './WebhookSimulatorModal';
 import { ReceiptReviewModal } from './ReceiptReviewModal';
 import { BookingDetailModal } from './BookingDetailModal';
@@ -42,7 +41,6 @@ export const PhotographerDashboard: React.FC<Props> = ({
     useState<CalendarEvent | null>(null);
   const [activeDetailBooking, setActiveDetailBooking] =
     useState<CalendarEvent | null>(null);
-  const [isCreateQuoteOpen, setIsCreateQuoteOpen] = useState(false);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [isWebhookSimulatorOpen, setIsWebhookSimulatorOpen] = useState(false);
   const [bookingToDelete, setBookingToDelete] = useState<CalendarEvent | null>(null);
@@ -55,13 +53,19 @@ export const PhotographerDashboard: React.FC<Props> = ({
 
   const [searchParams, setSearchParams] = useSearchParams();
 
-  // Lắng nghe sự kiện "+ Tạo Lịch Mới" từ Navbar / Sidebar hoặc qua URL Query param
+  // Lắng nghe sự kiện tạo báo giá thành công từ Global CreateQuoteModal trên DashboardLayout & hỗ trợ URL Query param
   useEffect(() => {
-    const handleOpenCreate = () => setIsCreateQuoteOpen(true);
-    window.addEventListener('lensy:create-booking', handleOpenCreate);
+    const handleQuoteCreated = (e: Event) => {
+      const newEvent = (e as CustomEvent<CalendarEvent>).detail;
+      if (newEvent) {
+        setEvents(prev => (prev.some(item => item.id === newEvent.id) ? prev : [newEvent, ...prev]));
+      }
+      fetchBookingsFromSupabase();
+    };
+    window.addEventListener('lensy:quote-created', handleQuoteCreated);
 
     if (searchParams.get('action') === 'new-booking') {
-      setIsCreateQuoteOpen(true);
+      window.dispatchEvent(new CustomEvent('lensy:create-booking'));
       setSearchParams(
         prev => {
           const next = new URLSearchParams(prev);
@@ -72,8 +76,18 @@ export const PhotographerDashboard: React.FC<Props> = ({
       );
     }
 
-    return () => window.removeEventListener('lensy:create-booking', handleOpenCreate);
+    return () => window.removeEventListener('lensy:quote-created', handleQuoteCreated);
   }, [searchParams, setSearchParams]);
+
+  // Đồng bộ danh sách lịch chụp vào cache & phát sự kiện cho Trung tâm Thông báo mỗi khi có thay đổi
+  useEffect(() => {
+    try {
+      localStorage.setItem('lensy_cached_bookings', JSON.stringify(events));
+      window.dispatchEvent(new CustomEvent('lensy:bookings-updated', { detail: events }));
+    } catch {
+      // ignore
+    }
+  }, [events]);
 
   // Auto hide toast after 4s
   useEffect(() => {
@@ -484,21 +498,6 @@ export const PhotographerDashboard: React.FC<Props> = ({
         isDeleting={isDeletingBooking}
       />
 
-      {/* Modal Tạo Báo Giá & Quét Xung Đột Thiết Bị (USP 1) */}
-      <CreateQuoteModal
-        isOpen={isCreateQuoteOpen}
-        onClose={() => setIsCreateQuoteOpen(false)}
-        existingEvents={events}
-        onQuoteCreated={newEvent => {
-          setEvents(prev => [newEvent, ...prev]);
-          setToastNotification({
-            type: 'success',
-            message: `🎉 Đã tạo báo giá cho "${newEvent.clientName}" & cập nhật lịch trình!`,
-          });
-          fetchBookingsFromSupabase();
-        }}
-      />
-
       {/* Modal Giả Lập Webhook Biến Động Số Dư (Giai Đoạn 2) */}
       <WebhookSimulatorModal
         isOpen={isWebhookSimulatorOpen}
@@ -570,7 +569,7 @@ export const PhotographerDashboard: React.FC<Props> = ({
         isLoading={isLoading}
         onStatusChange={handleStatusChange}
         onOpenQuote={handleOpenQuote}
-        onOpenCreateQuote={() => setIsCreateQuoteOpen(true)}
+        onOpenCreateQuote={() => window.dispatchEvent(new CustomEvent('lensy:create-booking'))}
         onOpenDetailModal={(event: CalendarEvent) => setActiveDetailBooking(event)}
         onDeleteBooking={(event: CalendarEvent) => setBookingToDelete(event)}
         onSelectEventDate={handleSelectEventDate}

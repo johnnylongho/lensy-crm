@@ -21,6 +21,7 @@ import { supabase, isSupabaseConfigured } from '../../lib/supabase';
 import { generateGoogleCalendarUrl, downloadIcsFile } from '../../lib/calendarIntegration';
 import { generateDepositReceiptMessage, openZaloChat } from '../../lib/zaloMessenger';
 import { notifyDepositReceived } from '../../lib/telegramNotifier';
+import { resolveBankId, generateVietQRUrl } from '../../utils/vietqr';
 
 interface Props {
   quote: QuoteData;
@@ -75,7 +76,13 @@ export const DepositModal: React.FC<Props> = ({ quote, isOpen, onClose, onConfir
   if (!isOpen) return null;
 
   const transferContent = isFinal ? `QT ${quote.quoteToken}` : `COC ${quote.quoteToken}`;
-  const qrUrl = `https://api.vietqr.io/image/970422-${quote.bankInfo.accountNumber}-compact.png?amount=${effectiveAmount}&addInfo=${encodeURIComponent(transferContent)}&accountName=${encodeURIComponent(quote.bankInfo.accountName)}`;
+  const qrUrl = generateVietQRUrl({
+    bankId: resolveBankId(quote.bankInfo?.bankName),
+    accountNo: quote.bankInfo?.accountNumber || '',
+    accountName: quote.bankInfo?.accountName || quote.studioName || '',
+    amount: effectiveAmount,
+    description: transferContent,
+  });
 
   const handleCopy = (text: string, setter: (val: boolean) => void) => {
     navigator.clipboard.writeText(text);

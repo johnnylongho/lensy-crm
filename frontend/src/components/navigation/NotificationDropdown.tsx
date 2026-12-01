@@ -44,6 +44,14 @@ export const NotificationDropdown: React.FC<Props> = ({ events: propEvents, onOp
   const { currentStudio, isStudioAdmin, isFreelancer, userStudios } = useWorkspace();
   const [isOpen, setIsOpen] = useState(false);
   const [pendingJoinCount, setPendingJoinCount] = useState<number>(0);
+  const [cachedBookings, setCachedBookings] = useState<CalendarEvent[]>(() => {
+    try {
+      const cached = localStorage.getItem('lensy_cached_bookings');
+      return cached ? JSON.parse(cached) : [];
+    } catch {
+      return [];
+    }
+  });
   const [activeFilter, setActiveFilter] = useState<'all' | 'urgent' | 'schedule' | 'finance'>('all');
   const [readIds, setReadIds] = useState<string[]>(() => {
     try {
@@ -102,15 +110,87 @@ export const NotificationDropdown: React.FC<Props> = ({ events: propEvents, onOp
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Lấy danh sách booking từ props hoặc cache
+  // Lắng nghe sự kiện cập nhật lịch chụp toàn cục & Supabase Realtime
+  useEffect(() => {
+    const handleBookingsUpdated = (e: any) => {
+      if (Array.isArray(e?.detail)) {
+        setCachedBookings(e.detail);
+      } else {
+        try {
+          const cached = localStorage.getItem('lensy_cached_bookings');
+          if (cached) setCachedBookings(JSON.parse(cached));
+        } catch {
+          // ignore
+        }
+      }
+    };
+
+    window.addEventListener('lensy:bookings-updated', handleBookingsUpdated);
+
+    let channel: any = null;
+    if (isSupabaseConfigured) {
+      channel = supabase
+        .channel('notification-bell-realtime')
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'bookings' },
+          payload => {
+            if (payload.eventType === 'INSERT' && payload.new) {
+              const b: any = payload.new;
+              const mapped: CalendarEvent = {
+                id: b.id,
+                quoteToken: b.quote_token,
+                clientName: b.client_name || 'Khách hàng mới',
+                clientPhone: b.client_phone || '',
+                sessionType: b.session_type || 'portrait',
+                eventDate: b.event_date || new Date().toISOString().split('T')[0],
+                startTime: b.start_time ? String(b.start_time).slice(0, 5) : '08:00',
+                endTime: b.end_time ? String(b.end_time).slice(0, 5) : '12:00',
+                location: b.location || 'Tại Studio',
+                status: b.status || 'lead',
+                packagePrice: Number(b.package_price || 0),
+                depositAmount: Number(b.deposit_amount || 0),
+                paidAmount: Number(b.paid_amount || 0),
+                remainingAmount: Math.max(0, Number(b.package_price || 0) - Number(b.paid_amount || 0)),
+                studio_id: b.studio_id,
+                created_at: b.created_at,
+                updated_at: b.updated_at,
+              };
+              setCachedBookings(prev => {
+                if (prev.some(x => x.id === mapped.id)) return prev;
+                return [mapped, ...prev];
+              });
+            } else if (payload.eventType === 'UPDATE' && payload.new) {
+              const b: any = payload.new;
+              setCachedBookings(prev =>
+                prev.map(x =>
+                  x.id === b.id
+                    ? {
+                      ...x,
+                      status: b.status || x.status,
+                      paidAmount: Number(b.paid_amount ?? x.paidAmount),
+                      updated_at: b.updated_at || new Date().toISOString(),
+                    }
+                    : x
+                )
+              );
+            }
+          }
+        )
+        .subscribe();
+    }
+
+    return () => {
+      window.removeEventListener('lensy:bookings-updated', handleBookingsUpdated);
+      if (channel) supabase.removeChannel(channel);
+    };
+  }, []);
+
+  // Lấy danh sách booking từ props hoặc state cache đồng bộ
   const bookings: CalendarEvent[] = useMemo(() => {
     if (propEvents && propEvents.length > 0) return propEvents;
-    try {
-      const cached = localStorage.getItem('lensy_cached_bookings');
-      if (cached) return JSON.parse(cached);
-    } catch (e) {}
-    return [];
-  }, [propEvents]);
+    return cachedBookings;
+  }, [propEvents, cachedBookings]);
 
   // Quét và sinh danh sách thông báo thông minh từ tình trạng Studio thực tế
   const notifications: AppNotification[] = useMemo(() => {
@@ -135,6 +215,66 @@ export const NotificationDropdown: React.FC<Props> = ({ events: propEvents, onOp
         isRead: readIds.includes(id),
       });
     }
+
+    // 0b. Lịch chụp vừa có khách gửi biên lai cọc chờ duyệt (Ưu tiên cao)
+    const pendingReceipts = bookings.filter(b => b.status === 'cho_xac_nhan_coc');
+    pendingReceipts.slice(0, 5).forEach(b => {
+      const id = `receipt-pending-${b.id}`;
+      list.push({
+        id,
+        type: 'urgent',
+        title: `${b.clientName} đã gửi biên lai cọc!`,
+        message: `Lịch ngày ${b.eventDate} đang chờ đối soát xác nhận khóa lịch.`,
+        timeAgo: 'Chờ duyệt cọc',
+        bookingId: b.id,
+        actionUrl: '/dashboard',
+        isRead: readIds.includes(id),
+      });
+    });
+
+    // 0c. Lịch chụp mới tạo / đang chờ cọc (Mới hỏi / Chờ cọc)
+    const newLeads = bookings.filter(
+      b =>
+        !b.is_deleted &&
+        (b.status === 'lead' || b.status === 'cho_coc')
+    );
+    newLeads.slice(0, 5).forEach(b => {
+      const id = `new-lead-${b.id}`;
+      list.push({
+        id,
+        type: 'schedule',
+        title: `Lịch mới: ${b.clientName}`,
+        message: `Ngày chụp ${b.eventDate} • Giá trị ${Number(b.packagePrice || 0).toLocaleString('vi-VN')} đ (Đang chờ cọc).`,
+        timeAgo: 'Mới hỏi',
+        bookingId: b.id,
+        actionUrl: '/dashboard',
+        isRead: readIds.includes(id),
+      });
+    });
+
+    // 0d. Các lịch chụp có thay đổi / cập nhật mới trong 24 giờ qua
+    const nowMs = Date.now();
+    const recentlyUpdated = bookings.filter(b => {
+      if (b.is_deleted || b.status === 'cancelled' || (b.status as any) === 'da_huy') return false;
+      if (b.status === 'lead' || b.status === 'cho_coc' || b.status === 'cho_xac_nhan_coc') return false;
+      const ts = b.updated_at || b.created_at;
+      if (!ts) return false;
+      const diffHours = (nowMs - new Date(ts).getTime()) / (1000 * 60 * 60);
+      return diffHours >= 0 && diffHours <= 24;
+    });
+    recentlyUpdated.slice(0, 3).forEach(b => {
+      const id = `recent-update-${b.id}-${b.status}`;
+      list.push({
+        id,
+        type: 'schedule',
+        title: `Cập nhật lịch: ${b.clientName}`,
+        message: `Đã ghi nhận thay đổi mới cho ca chụp ngày ${b.eventDate}.`,
+        timeAgo: 'Vừa cập nhật',
+        bookingId: b.id,
+        actionUrl: '/dashboard',
+        isRead: readIds.includes(id),
+      });
+    });
 
     // 1. Quét show hôm nay
     const todayShoots = bookings.filter(b => b.eventDate === todayStr && b.status !== 'cancelled' && b.status !== 'da_huy');
@@ -287,7 +427,7 @@ export const NotificationDropdown: React.FC<Props> = ({ events: propEvents, onOp
     setReadIds(allIds);
     try {
       localStorage.setItem('lensy_read_notifications', JSON.stringify(allIds));
-    } catch (e) {}
+    } catch (e) { }
   };
 
   const handleNotificationClick = (item: AppNotification) => {
@@ -297,7 +437,7 @@ export const NotificationDropdown: React.FC<Props> = ({ events: propEvents, onOp
       setReadIds(newRead);
       try {
         localStorage.setItem('lensy_read_notifications', JSON.stringify(newRead));
-      } catch (e) {}
+      } catch (e) { }
     }
 
     setIsOpen(false);
@@ -373,44 +513,40 @@ export const NotificationDropdown: React.FC<Props> = ({ events: propEvents, onOp
             <button
               type="button"
               onClick={() => setActiveFilter('all')}
-              className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
-                activeFilter === 'all'
+              className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${activeFilter === 'all'
                   ? 'bg-orange-500 text-white font-bold'
                   : 'text-gray-600 dark:text-zinc-400 hover:bg-gray-100 dark:hover:bg-zinc-900'
-              }`}
+                }`}
             >
               Tất cả ({notifications.length})
             </button>
             <button
               type="button"
               onClick={() => setActiveFilter('urgent')}
-              className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
-                activeFilter === 'urgent'
+              className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${activeFilter === 'urgent'
                   ? 'bg-rose-500 text-white font-bold'
                   : 'text-gray-600 dark:text-zinc-400 hover:bg-gray-100 dark:hover:bg-zinc-900'
-              }`}
+                }`}
             >
               Khẩn cấp
             </button>
             <button
               type="button"
               onClick={() => setActiveFilter('schedule')}
-              className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
-                activeFilter === 'schedule'
+              className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${activeFilter === 'schedule'
                   ? 'bg-amber-500 text-slate-950 font-bold'
                   : 'text-gray-600 dark:text-zinc-400 hover:bg-gray-100 dark:hover:bg-zinc-900'
-              }`}
+                }`}
             >
               Lịch chụp
             </button>
             <button
               type="button"
               onClick={() => setActiveFilter('finance')}
-              className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
-                activeFilter === 'finance'
+              className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${activeFilter === 'finance'
                   ? 'bg-emerald-600 text-white font-bold'
                   : 'text-gray-600 dark:text-zinc-400 hover:bg-gray-100 dark:hover:bg-zinc-900'
-              }`}
+                }`}
             >
               Tài chính
             </button>
@@ -431,9 +567,8 @@ export const NotificationDropdown: React.FC<Props> = ({ events: propEvents, onOp
                 <div
                   key={item.id}
                   onClick={() => handleNotificationClick(item)}
-                  className={`p-3 transition-colors cursor-pointer flex items-start gap-3 hover:bg-orange-50/50 dark:hover:bg-zinc-900/70 ${
-                    item.isRead ? 'opacity-65' : 'bg-orange-500/5 font-medium'
-                  }`}
+                  className={`p-3 transition-colors cursor-pointer flex items-start gap-3 hover:bg-orange-50/50 dark:hover:bg-zinc-900/70 ${item.isRead ? 'opacity-65' : 'bg-orange-500/5 font-medium'
+                    }`}
                 >
                   <div className="mt-0.5 p-1.5 rounded-lg bg-gray-100 dark:bg-zinc-800/80 flex-shrink-0">
                     {getTypeIcon(item.type)}

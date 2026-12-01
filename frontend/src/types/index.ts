@@ -45,6 +45,12 @@ export interface QuoteData {
   endTime: string;
   location: string;
   packagePrice: number;
+  basePrice?: number;
+  vatRate?: number;
+  vatAmount?: number;
+  vatCompanyName?: string;
+  vatTaxCode?: string;
+  vatAddress?: string;
   depositPercentage: number; // e.g., 30 or 50%
   depositAmount: number;
   remainingAmount: number;

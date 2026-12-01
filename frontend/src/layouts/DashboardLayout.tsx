@@ -4,6 +4,8 @@ import { useAuth } from '../context/AuthContext';
 import { useWorkspace } from '../context/WorkspaceContext';
 import { supabase } from '../lib/supabase';
 import { ToastPopup } from '../components/common/ToastPopup';
+import { CreateQuoteModal } from '../components/dashboard/CreateQuoteModal';
+import { CalendarEvent } from '../types';
 import {
   Camera,
   Settings,
@@ -405,12 +407,47 @@ export const DashboardLayout: React.FC = () => {
 
   const navigate = useNavigate();
 
-  const handleOpenNewBooking = () => {
-    if (location.pathname !== '/dashboard') {
-      navigate('/dashboard?action=new-booking');
-    } else {
-      window.dispatchEvent(new CustomEvent('lensy:create-booking'));
+  const [isCreateQuoteOpen, setIsCreateQuoteOpen] = useState(false);
+  const [cachedBookingEvents, setCachedBookingEvents] = useState<CalendarEvent[]>(() => {
+    try {
+      const raw = localStorage.getItem('lensy_cached_bookings');
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
     }
+  });
+
+  useEffect(() => {
+    const syncBookingsFromCache = () => {
+      try {
+        const raw = localStorage.getItem('lensy_cached_bookings');
+        setCachedBookingEvents(raw ? JSON.parse(raw) : []);
+      } catch {
+        setCachedBookingEvents([]);
+      }
+    };
+
+    const handleOpenCreateModal = () => {
+      syncBookingsFromCache();
+      setIsCreateQuoteOpen(true);
+    };
+
+    window.addEventListener('lensy:create-booking', handleOpenCreateModal);
+    window.addEventListener('lensy:bookings-updated', syncBookingsFromCache);
+    return () => {
+      window.removeEventListener('lensy:create-booking', handleOpenCreateModal);
+      window.removeEventListener('lensy:bookings-updated', syncBookingsFromCache);
+    };
+  }, []);
+
+  const handleOpenNewBooking = () => {
+    try {
+      const raw = localStorage.getItem('lensy_cached_bookings');
+      if (raw) setCachedBookingEvents(JSON.parse(raw));
+    } catch {
+      // ignore parse errors
+    }
+    setIsCreateQuoteOpen(true);
   };
 
   return (
@@ -854,6 +891,30 @@ export const DashboardLayout: React.FC = () => {
           <Outlet />
         </div>
         </div>
+
+        {/* Global Create Quote / New Booking Modal (available on every tab without route jump) */}
+        <CreateQuoteModal
+          isOpen={isCreateQuoteOpen}
+          onClose={() => setIsCreateQuoteOpen(false)}
+          existingEvents={cachedBookingEvents}
+          onQuoteCreated={newEvent => {
+            setCachedBookingEvents(prev => {
+              const next = [newEvent, ...prev];
+              try {
+                localStorage.setItem('lensy_cached_bookings', JSON.stringify(next));
+              } catch {
+                // ignore quota errors
+              }
+              return next;
+            });
+            window.dispatchEvent(new CustomEvent('lensy:quote-created', { detail: newEvent }));
+            window.dispatchEvent(new CustomEvent('lensy:bookings-updated'));
+            setToastBanner({
+              type: 'success',
+              text: `🎉 Đã tạo báo giá cho "${newEvent.clientName}" & cập nhật lịch trình!`,
+            });
+          }}
+        />
 
         {/* Global Dashboard Footer: Powered by Lensy */}
         <footer className="mt-12 pt-6 pb-2 border-t border-slate-200/80 dark:border-white/5 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500 dark:text-zinc-500 select-none">

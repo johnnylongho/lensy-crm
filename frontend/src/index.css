@@ -17,10 +17,25 @@
     color-scheme: dark;
   }
   html {
-    color-scheme: light dark;
+    color-scheme: light;
   }
   html.dark {
     color-scheme: dark;
+  }
+
+  /* Ensure native date/time picker icons stay crisp and high-contrast in both themes */
+  input[type="date"]::-webkit-calendar-picker-indicator,
+  input[type="time"]::-webkit-calendar-picker-indicator {
+    cursor: pointer;
+    opacity: 0.72;
+    border-radius: 0.375rem;
+    padding: 2px;
+    transition: opacity 0.15s ease, background-color 0.15s ease;
+  }
+  input[type="date"]::-webkit-calendar-picker-indicator:hover,
+  input[type="time"]::-webkit-calendar-picker-indicator:hover {
+    opacity: 1;
+    background-color: rgba(249, 115, 22, 0.14);
   }
   body {
     @apply bg-slate-50 text-slate-800 dark:bg-[#090a0f] dark:text-slate-100 transition-colors duration-200;

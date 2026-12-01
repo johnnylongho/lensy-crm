@@ -18,6 +18,7 @@ import { supabase, isSupabaseConfigured } from '../../lib/supabase';
 import { useWorkspace } from '../../context/WorkspaceContext';
 import { safeGetLocalStorage } from '../../lib/storageHelper';
 import { formatShowCode } from '../../utils/showCode';
+import { parseVatFromNotes } from '../../utils/vatHelper';
 import {
   Phone,
   MessageCircle,
@@ -679,9 +680,9 @@ export const QuoteView: React.FC<Props> = ({
           let photogPhone = matchedStudio?.phone || '0901234567';
           let photogEmail = matchedStudio?.email || 'contact@lensy.vn';
           let bankInfo = {
-            bankName: 'MB Bank (Ngân Hàng Quân Đội)',
-            accountNumber: '0901234567',
-            accountName: studioName,
+            bankName: matchedStudio?.bank_name || 'MB Bank (Ngân Hàng Quân Đội)',
+            accountNumber: matchedStudio?.bank_account || '0901234567',
+            accountName: matchedStudio?.bank_account_name || studioName,
           };
 
           if (data.photographer_id) {
@@ -699,7 +700,9 @@ export const QuoteView: React.FC<Props> = ({
                 if (userData.full_name) photogName = userData.full_name;
                 if (!matchedStudio?.email && userData.email) photogEmail = userData.email;
                 if (userData.bank_name) bankInfo.bankName = userData.bank_name;
-                if (userData.bank_account_number) bankInfo.accountNumber = userData.bank_account_number;
+                if (userData.bank_account_number || userData.bank_account) {
+                  bankInfo.accountNumber = userData.bank_account_number || userData.bank_account;
+                }
                 if (userData.bank_account_name) bankInfo.accountName = userData.bank_account_name;
                 if (userData.is_verified !== undefined) {
                   setIsPhotographerVerified(Boolean(userData.is_verified));
@@ -709,6 +712,8 @@ export const QuoteView: React.FC<Props> = ({
               console.warn('Không thể tải thông tin thợ ảnh:', userErr);
             }
           }
+
+          const { vatInfo, cleanNotes } = parseVatFromNotes(data.notes, pkgPrice);
 
           const dynamicQuote: QuoteData = {
             id: data.id,
@@ -734,6 +739,12 @@ export const QuoteView: React.FC<Props> = ({
             endTime: data.end_time?.substring(0, 5) || '12:00',
             location: data.location || 'Tại Studio',
             packagePrice: pkgPrice,
+            basePrice: vatInfo.basePrice,
+            vatRate: vatInfo.vatRate > 0 ? vatInfo.vatRate : undefined,
+            vatAmount: vatInfo.vatAmount,
+            vatCompanyName: vatInfo.companyName,
+            vatTaxCode: vatInfo.taxCode,
+            vatAddress: vatInfo.address,
             depositPercentage: 30,
             depositAmount: depAmount,
             remainingAmount: remAmt,
@@ -742,7 +753,7 @@ export const QuoteView: React.FC<Props> = ({
             inclusions: inclusions,
             equipmentList: equipmentList,
             deliverables: deliverables,
-            specialNotes: data.notes?.replace(/\[Gears:[^\]]+\]\s*/, '') || undefined,
+            specialNotes: cleanNotes.replace(/\[Gears:[^\]]+\]\s*/, '') || undefined,
             validUntil: '2026-11-15',
             bankInfo: bankInfo,
             drive_delivery_link: data.drive_delivery_link || undefined,

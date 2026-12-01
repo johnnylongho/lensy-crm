@@ -12,13 +12,23 @@ import {
   ArrowRight,
   ShieldCheck,
   RefreshCw,
+  FileText,
 } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { resolveBankId, generateVietQRUrl } from '../../utils/vietqr';
 
 interface Props {
   clientName: string;
   clientPhone: string;
   depositAmount: number;
   sessionTitle?: string;
+  quoteToken?: string;
+  basePrice?: number;
+  vatRate?: number;
+  vatAmount?: number;
+  totalPrice?: number;
+  vatCompanyName?: string;
+  vatTaxCode?: string;
   bankInfo?: {
     bankName?: string;
     accountNumber?: string;
@@ -54,6 +64,13 @@ export const PaymentSuccess: React.FC<Props> = ({
   clientPhone,
   depositAmount = 1000000,
   sessionTitle,
+  quoteToken,
+  basePrice,
+  vatRate,
+  vatAmount,
+  totalPrice,
+  vatCompanyName,
+  vatTaxCode,
   bankInfo,
   studioPhone,
   onReset,
@@ -71,20 +88,26 @@ export const PaymentSuccess: React.FC<Props> = ({
       bankInfo.bankName.trim().length > 0
   );
 
-  const bankCode = getVietQrBankCode(bankInfo?.bankName);
+  const bankCode = resolveBankId(bankInfo?.bankName);
   const bankAccount = (bankInfo?.accountNumber || '').trim();
   const accountName = (bankInfo?.accountName || '').trim().toUpperCase();
 
   // Số tiền cọc: Tạm thời mặc định là 1000000 (1 triệu VNĐ) hoặc lấy theo cấu hình gói chụp
   const finalDepositAmount = depositAmount > 0 ? depositAmount : 1000000;
 
-  // Cú pháp nội dung chuyển khoản: "Coc lich chup " + SĐT khách hàng
-  const transferContent = `Coc lich chup ${clientPhone.replace(/[^0-9]/g, '')}`;
+  // Đồng bộ cú pháp nội dung chuyển khoản với trang /quote/:token
+  const transferContent = quoteToken
+    ? `COC ${quoteToken}`
+    : `Coc lich chup ${clientPhone.replace(/[^0-9]/g, '')}`;
 
-  // URL VietQR chuẩn theo cấu trúc yêu cầu
-  const qrUrl = `https://img.vietqr.io/image/${bankCode}-${bankAccount}-compact2.png?amount=${finalDepositAmount}&addInfo=${encodeURIComponent(
-    transferContent
-  )}&accountName=${encodeURIComponent(accountName)}`;
+  // URL VietQR chuẩn qua helper dùng chung
+  const qrUrl = generateVietQRUrl({
+    bankId: bankCode,
+    accountNo: bankAccount,
+    accountName,
+    amount: finalDepositAmount,
+    description: transferContent,
+  });
 
   const handleCopy = (text: string, setter: (val: boolean) => void) => {
     navigator.clipboard.writeText(text);
@@ -130,7 +153,44 @@ export const PaymentSuccess: React.FC<Props> = ({
             <span className="text-slate-200 font-sans">{sessionTitle}</span>
           </div>
         )}
+        {vatRate && vatRate > 0 ? (
+          <>
+            {basePrice !== undefined && (
+              <div className="flex items-center justify-between text-slate-400">
+                <span>Giá gói (chưa VAT):</span>
+                <span className="text-slate-200">{basePrice.toLocaleString('vi-VN')} đ</span>
+              </div>
+            )}
+            <div className="flex items-center justify-between text-slate-400">
+              <span>Thuế VAT ({vatRate}%):</span>
+              <span className="text-amber-300">+ {(vatAmount || 0).toLocaleString('vi-VN')} đ</span>
+            </div>
+            {totalPrice !== undefined && (
+              <div className="flex items-center justify-between text-slate-300 pt-1 border-t border-slate-800/80 font-bold">
+                <span>Tổng cộng (đã gồm VAT):</span>
+                <span className="text-emerald-400">{totalPrice.toLocaleString('vi-VN')} đ</span>
+              </div>
+            )}
+            {(vatCompanyName || vatTaxCode) && (
+              <div className="text-[11px] text-slate-400 pt-1 border-t border-slate-800/80 font-sans">
+                Xuất HĐ: <span className="text-slate-200">{vatCompanyName || 'Khách hàng'}</span>
+                {vatTaxCode ? ` • MST: ${vatTaxCode}` : ''}
+              </div>
+            )}
+          </>
+        ) : null}
       </div>
+
+      {quoteToken && (
+        <Link
+          to={`/quote/${quoteToken}`}
+          className="w-full py-3 px-4 rounded-2xl bg-orange-600 hover:bg-orange-500 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all shadow-lg shadow-orange-600/25"
+        >
+          <FileText className="w-4 h-4" />
+          <span>Xem & In Thư Báo Giá Kèm Mã QR (/quote/{quoteToken})</span>
+          <ArrowRight className="w-4 h-4" />
+        </Link>
+      )}
 
       {/* Khối hiển thị VietQR hoặc Fallback */}
       {hasBankInfo ? (

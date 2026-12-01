@@ -26,6 +26,7 @@ import { PaymentSuccess } from './PaymentSuccess';
 import { getUnavailableDates, DayAvailability, ShiftType } from '../../lib/availabilityService';
 import { InteractiveAvailabilityCalendar } from './InteractiveAvailabilityCalendar';
 import { generateNewShowCode } from '../../utils/showCode';
+import { encodeVatNotesTag } from '../../utils/vatHelper';
 
 export interface MakeupArtistOption {
   id: string;
@@ -154,6 +155,13 @@ export const ClientBookingForm: React.FC<Props> = ({
   const [isLoadingAvailability, setIsLoadingAvailability] = useState(false);
   const [selectedShift, setSelectedShift] = useState<ShiftType>('morning');
 
+  // Tùy chọn xuất hóa đơn VAT hiện hành tại Việt Nam (8% ưu đãi hoặc 10% tiêu chuẩn)
+  const [needVat, setNeedVat] = useState(false);
+  const [vatRate, setVatRate] = useState<8 | 10>(8);
+  const [vatCompanyName, setVatCompanyName] = useState('');
+  const [vatTaxCode, setVatTaxCode] = useState('');
+  const [vatAddress, setVatAddress] = useState('');
+
   // Nạp danh sách ngày & ca đã được cọc/chốt (Real-time Availability)
   useEffect(() => {
     let isMounted = true;
@@ -251,6 +259,13 @@ export const ClientBookingForm: React.FC<Props> = ({
     clientPhone: string;
     depositAmount: number;
     sessionTitle?: string;
+    quoteToken?: string;
+    basePrice?: number;
+    vatRate?: number;
+    vatAmount?: number;
+    totalPrice?: number;
+    vatCompanyName?: string;
+    vatTaxCode?: string;
   } | null>(null);
 
   // Loading and Notification state
@@ -264,6 +279,11 @@ export const ClientBookingForm: React.FC<Props> = ({
     setShootRequirement('Chụp Cưới');
     setEventDate('');
     setNotes('');
+    setNeedVat(false);
+    setVatRate(8);
+    setVatCompanyName('');
+    setVatTaxCode('');
+    setVatAddress('');
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -349,8 +369,25 @@ export const ClientBookingForm: React.FC<Props> = ({
     }
 
     const chosenDate = eventDate || new Date().toISOString().split('T')[0];
-    const finalPrice = selectedPackage ? selectedPackage.price : defaultPrice;
-    const finalDeposit = selectedPackage ? Math.round(selectedPackage.price * 0.3) : defaultDeposit;
+    const basePrice = selectedPackage ? selectedPackage.price : defaultPrice;
+    const appliedVatRate = needVat ? vatRate : 0;
+    const vatAmount = needVat ? Math.round(basePrice * (appliedVatRate / 100)) : 0;
+    const finalPrice = basePrice + vatAmount;
+    const finalDeposit = Math.round(finalPrice * 0.3);
+
+    if (needVat) {
+      const vatTag = encodeVatNotesTag({
+        vatRate: appliedVatRate,
+        basePrice,
+        vatAmount,
+        companyName: vatCompanyName,
+        taxCode: vatTaxCode,
+        address: vatAddress,
+      });
+      if (vatTag) {
+        formattedNotes = `${vatTag} ${formattedNotes}`.trim();
+      }
+    }
 
     // Sinh mã show chuẩn hóa theo Phương Án 3: [Viết Tắt Gói Chụp]-[YYMM]-[SốThứTự] (VD: PT-2611-01)
     const quoteToken = generateNewShowCode({
@@ -478,6 +515,13 @@ export const ClientBookingForm: React.FC<Props> = ({
           clientPhone: cleanPhone,
           depositAmount: finalDeposit || 1000000,
           sessionTitle: `Gói ${shootRequirement}`,
+          quoteToken,
+          basePrice,
+          vatRate: appliedVatRate,
+          vatAmount,
+          totalPrice: finalPrice,
+          vatCompanyName: vatCompanyName.trim() || undefined,
+          vatTaxCode: vatTaxCode.trim() || undefined,
         });
         if (onBookingCreated) onBookingCreated(createdRecordForState);
       } else {
@@ -529,6 +573,13 @@ export const ClientBookingForm: React.FC<Props> = ({
           clientPhone: cleanPhone,
           depositAmount: finalDeposit || 1000000,
           sessionTitle: `Gói ${shootRequirement}`,
+          quoteToken,
+          basePrice,
+          vatRate: appliedVatRate,
+          vatAmount,
+          totalPrice: finalPrice,
+          vatCompanyName: vatCompanyName.trim() || undefined,
+          vatTaxCode: vatTaxCode.trim() || undefined,
         });
         if (onBookingCreated) onBookingCreated(demoRecord);
       }
@@ -558,6 +609,13 @@ export const ClientBookingForm: React.FC<Props> = ({
         clientPhone={submittedBooking.clientPhone}
         depositAmount={submittedBooking.depositAmount}
         sessionTitle={submittedBooking.sessionTitle}
+        quoteToken={submittedBooking.quoteToken}
+        basePrice={submittedBooking.basePrice}
+        vatRate={submittedBooking.vatRate}
+        vatAmount={submittedBooking.vatAmount}
+        totalPrice={submittedBooking.totalPrice}
+        vatCompanyName={submittedBooking.vatCompanyName}
+        vatTaxCode={submittedBooking.vatTaxCode}
         bankInfo={bankInfo}
         studioPhone={studioPhone}
         onReset={() => {
@@ -758,6 +816,115 @@ export const ClientBookingForm: React.FC<Props> = ({
                 placeholder="Ví dụ: Mình muốn chụp phong cách vintage"
                 className="w-full bg-slate-50 dark:bg-zinc-950/60 border border-slate-200 dark:border-white/10 focus:border-orange-500 focus:ring-1 focus:ring-orange-500 rounded-xl px-3.5 py-2 text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-600 focus:outline-none transition-colors resize-none"
               />
+            </div>
+
+            {/* Tùy chọn Xuất Hóa Đơn VAT (Hiện hành tại Việt Nam) */}
+            <div className="sm:col-span-2 rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50/70 dark:bg-zinc-950/40 p-3.5 space-y-3">
+              <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={needVat}
+                  onChange={e => setNeedVat(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-orange-600 focus:ring-orange-500 cursor-pointer"
+                />
+                <div className="flex-1">
+                  <span className="text-xs font-bold text-slate-800 dark:text-zinc-100 block">
+                    Xuất Hóa Đơn Giá Trị Gia Tăng (VAT)
+                  </span>
+                  <span className="text-[11px] text-slate-500 dark:text-zinc-400">
+                    Bật tùy chọn này nếu bạn cần xuất hóa đơn đỏ; hệ thống sẽ cộng thêm thuế VAT hiện hành vào thư báo giá.
+                  </span>
+                </div>
+              </label>
+
+              {needVat && (
+                <div className="pt-2 border-t border-slate-200/80 dark:border-white/10 space-y-3 animate-fadeIn">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                      Mức thuế VAT áp dụng:
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setVatRate(8)}
+                      className={`px-3 py-1 rounded-lg text-[11px] font-bold border transition-all cursor-pointer ${
+                        vatRate === 8
+                          ? 'bg-orange-600 text-white border-orange-600 shadow-xs'
+                          : 'bg-white dark:bg-zinc-900 text-slate-700 dark:text-zinc-300 border-slate-200 dark:border-white/10 hover:border-orange-300'
+                      }`}
+                    >
+                      8% (Ưu đãi hiện hành)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setVatRate(10)}
+                      className={`px-3 py-1 rounded-lg text-[11px] font-bold border transition-all cursor-pointer ${
+                        vatRate === 10
+                          ? 'bg-orange-600 text-white border-orange-600 shadow-xs'
+                          : 'bg-white dark:bg-zinc-900 text-slate-700 dark:text-zinc-300 border-slate-200 dark:border-white/10 hover:border-orange-300'
+                      }`}
+                    >
+                      10% (Tiêu chuẩn)
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <input
+                      type="text"
+                      value={vatCompanyName}
+                      onChange={e => setVatCompanyName(e.target.value)}
+                      placeholder="Tên Công Ty / Đơn Vị xuất HĐ"
+                      className="w-full bg-white dark:bg-zinc-900 border border-slate-200 dark:border-white/10 focus:border-orange-500 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-zinc-100 placeholder-slate-400 focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={vatTaxCode}
+                      onChange={e => setVatTaxCode(e.target.value)}
+                      placeholder="Mã Số Thuế (MST)"
+                      className="w-full bg-white dark:bg-zinc-900 border border-slate-200 dark:border-white/10 focus:border-orange-500 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 dark:text-zinc-100 placeholder-slate-400 focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={vatAddress}
+                      onChange={e => setVatAddress(e.target.value)}
+                      placeholder="Địa chỉ công ty / Email nhận hóa đơn điện tử"
+                      className="sm:col-span-2 w-full bg-white dark:bg-zinc-900 border border-slate-200 dark:border-white/10 focus:border-orange-500 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-zinc-100 placeholder-slate-400 focus:outline-none"
+                    />
+                  </div>
+
+                  {(() => {
+                    const previewBase = selectedPackage ? selectedPackage.price : defaultPrice;
+                    const previewVat = Math.round(previewBase * (vatRate / 100));
+                    const previewTotal = previewBase + previewVat;
+                    const previewDeposit = Math.round(previewTotal * 0.3);
+                    return (
+                      <div className="p-2.5 rounded-xl bg-white dark:bg-zinc-900 border border-orange-200/80 dark:border-orange-500/20 text-[11px] space-y-1">
+                        <div className="flex justify-between text-slate-600 dark:text-zinc-400">
+                          <span>Giá gói (chưa VAT):</span>
+                          <span className="font-mono font-semibold text-slate-800 dark:text-zinc-200">
+                            {previewBase.toLocaleString('vi-VN')} đ
+                          </span>
+                        </div>
+                        <div className="flex justify-between text-slate-600 dark:text-zinc-400">
+                          <span>Thuế VAT ({vatRate}%):</span>
+                          <span className="font-mono font-semibold text-orange-600 dark:text-orange-400">
+                            + {previewVat.toLocaleString('vi-VN')} đ
+                          </span>
+                        </div>
+                        <div className="flex justify-between pt-1 border-t border-slate-100 dark:border-white/10 font-bold text-slate-900 dark:text-white">
+                          <span>Tổng báo giá (đã gồm VAT):</span>
+                          <span className="font-mono text-emerald-600 dark:text-emerald-400">
+                            {previewTotal.toLocaleString('vi-VN')} đ
+                          </span>
+                        </div>
+                        <div className="flex justify-between text-[10px] text-slate-500 dark:text-zinc-400">
+                          <span>Tiền cọc giữ lịch (30%):</span>
+                          <span className="font-mono font-semibold">{previewDeposit.toLocaleString('vi-VN')} đ</span>
+                        </div>
+                      </div>
+                    );
+                  })()}
+                </div>
+              )}
             </div>
           </div>
 

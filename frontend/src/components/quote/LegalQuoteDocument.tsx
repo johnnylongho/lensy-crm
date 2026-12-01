@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { QuoteData, Studio } from '../../types';
 import { useWorkspace } from '../../context/WorkspaceContext';
 import { DepositModal } from './DepositModal';
-import { Printer, CreditCard } from 'lucide-react';
+import { Printer, CreditCard, QrCode } from 'lucide-react';
+import { resolveBankId, generateVietQRUrl } from '../../utils/vietqr';
 
 interface Props {
   quote: QuoteData;
@@ -69,14 +70,41 @@ export const LegalQuoteDocument: React.FC<Props> = ({
 
   // 2. ĐỒNG BỘ SỐ BÁO GIÁ & NỘI DUNG CHUYỂN KHOẢN
   const rawId = quote.quoteToken || quote.id || '2026';
-  const cleanId = rawId.replace(/[^a-zA-Z0-9]/g, '').slice(0, 6).toUpperCase();
-  const quoteNo = `BG-${cleanId || '2026'}`;
-  const transferMemo = `Thanh toan BG ${cleanId || '2026'}`;
+  const cleanId = rawId.replace(/[^a-zA-Z0-9]/g, '').slice(0, 12).toUpperCase();
+  const quoteNo = `BG-${cleanId.slice(0, 6) || '2026'}`;
+  const transferMemo = quote.quoteToken ? `COC ${quote.quoteToken}` : `Thanh toan BG ${cleanId.slice(0, 6) || '2026'}`;
 
-  // Thông tin ngân hàng
-  const bankName = quote.bankInfo?.bankName || 'MB Bank (Ngân hàng Quân Đội)';
-  const bankAccount = quote.bankInfo?.accountNumber || '0988123456888';
-  const bankHolder = quote.bankInfo?.accountName || studioName;
+  // Thông tin ngân hàng (ưu tiên từ quote.bankInfo, fallback sang activeStudio)
+  const bankName = quote.bankInfo?.bankName || activeStudio?.bank_name || 'MB Bank (Ngân hàng Quân Đội)';
+  const bankAccount = (quote.bankInfo?.accountNumber || activeStudio?.bank_account || '').trim();
+  const bankHolder = quote.bankInfo?.accountName || activeStudio?.bank_account_name || studioName;
+  const hasValidBankAccount = bankAccount.length > 0 && bankAccount !== '0901234567' && bankAccount !== '0988123456888';
+
+  const qrUrl = bankAccount
+    ? generateVietQRUrl({
+        bankId: resolveBankId(bankName),
+        accountNo: bankAccount,
+        accountName: bankHolder,
+        amount: quote.depositAmount,
+        description: transferMemo,
+      })
+    : '';
+
+  // Tính toán VAT nếu khách có nhu cầu xuất hóa đơn
+  const vatRate = Number(quote.vatRate || 0);
+  const hasVat = vatRate > 0;
+  const basePrice =
+    quote.basePrice !== undefined && quote.basePrice > 0
+      ? quote.basePrice
+      : hasVat
+      ? Math.round(quote.packagePrice / (1 + vatRate / 100))
+      : quote.packagePrice;
+  const vatAmount =
+    quote.vatAmount !== undefined && quote.vatAmount > 0
+      ? quote.vatAmount
+      : hasVat
+      ? Math.max(0, quote.packagePrice - basePrice)
+      : 0;
 
   // Quyền lợi & sản phẩm bàn giao (Mục 2)
   const inclusionsList =
@@ -213,6 +241,28 @@ export const LegalQuoteDocument: React.FC<Props> = ({
               đến hết {quote.validUntil || '7 ngày sau'}
             </p>
           </div>
+          {hasVat && (quote.vatCompanyName || quote.vatTaxCode || quote.vatAddress) && (
+            <div className="mt-1.5 pt-1.5 border-t border-dashed border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-slate-600 text-xs">
+              {quote.vatCompanyName && (
+                <p>
+                  <span className="font-semibold text-slate-800">Đơn vị xuất hóa đơn (VAT):</span>{' '}
+                  {quote.vatCompanyName}
+                </p>
+              )}
+              {quote.vatTaxCode && (
+                <p>
+                  <span className="font-semibold text-slate-800">Mã số thuế (MST):</span>{' '}
+                  <span className="font-mono font-semibold text-slate-900">{quote.vatTaxCode}</span>
+                </p>
+              )}
+              {quote.vatAddress && (
+                <p className="sm:col-span-2">
+                  <span className="font-semibold text-slate-800">Địa chỉ xuất hóa đơn:</span>{' '}
+                  {quote.vatAddress}
+                </p>
+              )}
+            </div>
+          )}
         </div>
 
         {/* ==================================================================== */}
@@ -289,17 +339,34 @@ export const LegalQuoteDocument: React.FC<Props> = ({
                   <td className="py-2 px-2.5 border-r border-slate-300 text-center text-slate-600">Gói</td>
                   <td className="py-2 px-2 border-r border-slate-300 text-center font-bold">01</td>
                   <td className="py-2 px-3 border-r border-slate-300 text-right">
-                    {formatVND(quote.packagePrice)}
+                    {formatVND(basePrice)}
                   </td>
                   <td className="py-2 px-3 text-right font-bold text-slate-900">
-                    {formatVND(quote.packagePrice)}
+                    {formatVND(basePrice)}
                   </td>
                 </tr>
+
+                {hasVat && (
+                  <tr>
+                    <td className="py-2 px-2.5 border-r border-slate-300 text-center font-medium">02</td>
+                    <td className="py-2 px-3 border-r border-slate-300 font-medium text-slate-800">
+                      Thuế giá trị gia tăng (VAT {vatRate}% theo quy định hiện hành tại Việt Nam)
+                    </td>
+                    <td className="py-2 px-2.5 border-r border-slate-300 text-center text-slate-600">%</td>
+                    <td className="py-2 px-2 border-r border-slate-300 text-center font-bold">{vatRate}%</td>
+                    <td className="py-2 px-3 border-r border-slate-300 text-right">
+                      {formatVND(basePrice)}
+                    </td>
+                    <td className="py-2 px-3 text-right font-bold text-slate-900">
+                      {formatVND(vatAmount)}
+                    </td>
+                  </tr>
+                )}
 
                 {/* Tổng tiền */}
                 <tr className="bg-slate-50 font-bold border-t border-slate-300">
                   <td colSpan={5} className="py-1.5 px-3 border-r border-slate-300 text-right uppercase text-slate-900 font-bold">
-                    Tổng Giá Trị Hợp Đồng:
+                    {hasVat ? `Tổng Giá Trị Hợp Đồng (Đã gồm VAT ${vatRate}%):` : 'Tổng Giá Trị Hợp Đồng:'}
                   </td>
                   <td className="py-1.5 px-3 text-right font-black text-slate-900 text-sm">
                     {formatVND(quote.packagePrice)}
@@ -329,38 +396,64 @@ export const LegalQuoteDocument: React.FC<Props> = ({
             </table>
           </div>
 
-          {/* Khối Thông Tin Chuyển Khoản Ngân Hàng (Phần Kết Thúc Thư Báo Giá) */}
-          <div className="p-3 border border-slate-300 bg-slate-50/70 text-xs text-slate-700 grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
-            <div className="space-y-0.5">
-              <span className="font-bold text-slate-900 block mb-1 uppercase tracking-wide text-[11px]">
-                Thông Tin Tài Khoản Thanh Toán:
-              </span>
-              <p>
-                • Ngân hàng:{' '}
-                <strong className="text-slate-900 font-semibold">{bankName}</strong>
-              </p>
-              <p>
-                • Số tài khoản:{' '}
-                <strong className="text-slate-900 font-mono tracking-wider font-bold">
-                  {bankAccount}
-                </strong>
-              </p>
-              <p>
-                • Chủ tài khoản:{' '}
-                <strong className="text-slate-900 uppercase font-semibold">{bankHolder}</strong>
-              </p>
+          {/* Khối Thông Tin Chuyển Khoản Ngân Hàng & Mã VietQR Đính Kèm */}
+          <div className="p-3.5 border border-slate-300 bg-slate-50/70 text-xs text-slate-700 grid grid-cols-1 sm:grid-cols-12 gap-4 items-center mt-2">
+            <div className="sm:col-span-8 grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-0.5">
+                <span className="font-bold text-slate-900 block mb-1 uppercase tracking-wide text-[11px]">
+                  Thông Tin Tài Khoản Thanh Toán:
+                </span>
+                <p>
+                  • Ngân hàng:{' '}
+                  <strong className="text-slate-900 font-semibold">{bankName}</strong>
+                </p>
+                <p>
+                  • Số tài khoản:{' '}
+                  <strong className="text-slate-900 font-mono tracking-wider font-bold">
+                    {bankAccount || 'Đang cập nhật'}
+                  </strong>
+                </p>
+                <p>
+                  • Chủ tài khoản:{' '}
+                  <strong className="text-slate-900 uppercase font-semibold">{bankHolder}</strong>
+                </p>
+              </div>
+
+              <div className="space-y-0.5">
+                <span className="font-bold text-slate-900 block mb-1 uppercase tracking-wide text-[11px]">
+                  Nội Dung Chuyển Khoản:
+                </span>
+                <p className="p-1 px-2 bg-white border border-slate-300 font-mono font-bold text-slate-900 inline-block text-xs">
+                  {transferMemo}
+                </p>
+                <p className="text-[11px] text-slate-500 italic mt-0.5 leading-snug">
+                  * Quý khách vui lòng ghi đúng nội dung chuyển khoản để hệ thống tự động khóa lịch và bảo lưu quyền lợi hợp đồng.
+                </p>
+              </div>
             </div>
 
-            <div className="space-y-0.5">
-              <span className="font-bold text-slate-900 block mb-1 uppercase tracking-wide text-[11px]">
-                Nội Dung Chuyển Khoản:
-              </span>
-              <p className="p-1 px-2 bg-white border border-slate-300 font-mono font-bold text-slate-900 inline-block text-xs">
-                {transferMemo}
-              </p>
-              <p className="text-[11px] text-slate-500 italic mt-0.5 leading-snug">
-                * Quý khách vui lòng ghi đúng nội dung chuyển khoản để hệ thống tự động khóa lịch và bảo lưu quyền lợi hợp đồng.
-              </p>
+            {/* Mã QR VietQR chèn trực tiếp vào báo giá */}
+            <div className="sm:col-span-4 flex flex-col items-center justify-center sm:border-l sm:border-slate-300 sm:pl-4">
+              {hasValidBankAccount && qrUrl ? (
+                <div className="flex flex-col items-center text-center">
+                  <div className="p-1.5 bg-white border border-slate-300 rounded-lg shadow-xs">
+                    <img
+                      src={qrUrl}
+                      alt={`Mã VietQR đặt cọc ${quoteNo}`}
+                      className="w-32 h-32 sm:w-36 sm:h-36 object-contain block"
+                    />
+                  </div>
+                  <span className="mt-1.5 inline-flex items-center gap-1 text-[10px] font-bold text-slate-700 uppercase tracking-wide">
+                    <QrCode className="w-3 h-3 text-orange-600" />
+                    Quét VietQR Cọc {formatVND(quote.depositAmount)}
+                  </span>
+                </div>
+              ) : (
+                <div className="text-center p-2.5 bg-white border border-dashed border-slate-300 rounded-lg text-[11px] text-slate-500">
+                  <QrCode className="w-5 h-5 mx-auto mb-1 text-slate-400" />
+                  <span>Studio chưa cập nhật STK nhận VietQR</span>
+                </div>
+              )}
             </div>
           </div>
 

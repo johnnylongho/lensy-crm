@@ -27,6 +27,8 @@ import {
 } from 'lucide-react';
 import { formatCurrencyVND, parseCurrencyVND } from '../../utils/currency';
 import { generateNewShowCode } from '../../utils/showCode';
+import { ClientAutocompleteInput, ClientSuggestionItem } from '../common/ClientAutocompleteInput';
+import { resolveOrCreateClientId, normalizePhoneNumber, isValidRealPhone } from '../../utils/clientPhone';
 
 interface Props {
   isOpen: boolean;
@@ -73,6 +75,7 @@ export const CreateQuoteModal: React.FC<Props> = ({
   const [selectedPackageId, setSelectedPackageId] = useState<string | null>(null);
 
   // Form states
+  const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
   const [clientName, setClientName] = useState('');
   const [clientPhone, setClientPhone] = useState('');
   const [clientEmail, setClientEmail] = useState('');
@@ -301,9 +304,12 @@ export const CreateQuoteModal: React.FC<Props> = ({
       .join('; ');
     const combinedNotes = `[Gears: ${gearNames}] [GearIDs: ${selectedGears.join(',')}] ${notes ? notes : ''}`.trim();
 
+    const normalizedPhone = normalizePhoneNumber(clientPhone);
+    const cleanPhoneToSave = isValidRealPhone(normalizedPhone) ? normalizedPhone : clientPhone.trim();
+
     const newBookingRecord: any = {
       client_name: clientName.trim(),
-      client_phone: clientPhone.trim(),
+      client_phone: cleanPhoneToSave,
       client_email: clientEmail.trim() || null,
       session_type: sessionType,
       session_title: sessionTitle.trim(),
@@ -352,47 +358,16 @@ export const CreateQuoteModal: React.FC<Props> = ({
                 { onConflict: 'id', ignoreDuplicates: true }
               );
 
-            const { data: rpcClientId, error: rpcError } = await supabase.rpc(
-              'upsert_client_for_booking',
-              {
-                p_photographer_id: photographerId,
-                p_name: newBookingRecord.client_name,
-                p_phone: newBookingRecord.client_phone,
-                p_email: newBookingRecord.client_email,
-              }
-            );
-
-            if (!rpcError && rpcClientId) {
-              newBookingRecord.client_id = rpcClientId;
-            } else {
-              const { data: existingClient } = await supabase
-                .from('clients')
-                .select('id')
-                .eq('photographer_id', photographerId)
-                .eq('phone', newBookingRecord.client_phone)
-                .maybeSingle();
-
-              if (existingClient?.id) {
-                newBookingRecord.client_id = existingClient.id;
-              } else {
-                const { data: newClient } = await supabase
-                  .from('clients')
-                  .insert([
-                    {
-                      photographer_id: photographerId,
-                      studio_id: currentStudio?.id || null,
-                      name: newBookingRecord.client_name,
-                      phone: newBookingRecord.client_phone,
-                      email: newBookingRecord.client_email,
-                    },
-                  ])
-                  .select('id')
-                  .single();
-
-                if (newClient?.id) {
-                  newBookingRecord.client_id = newClient.id;
-                }
-              }
+            const resolvedClientId = await resolveOrCreateClientId({
+              selectedClientId,
+              studioId: currentStudio?.id || null,
+              photographerId,
+              name: newBookingRecord.client_name,
+              phone: newBookingRecord.client_phone,
+              email: newBookingRecord.client_email,
+            });
+            if (resolvedClientId) {
+              newBookingRecord.client_id = resolvedClientId;
             }
           }
         } catch (crmErr) {
@@ -674,13 +649,26 @@ export const CreateQuoteModal: React.FC<Props> = ({
                   <label className="text-xs text-slate-700 dark:text-zinc-300 font-bold flex items-center gap-1.5">
                     <User className="w-3.5 h-3.5 text-orange-500" /> Tên Khách Hàng / Cặp Đôi *
                   </label>
-                  <input
-                    type="text"
+                  <ClientAutocompleteInput
+                    mode="name"
                     required
                     value={clientName}
-                    onChange={e => setClientName(e.target.value)}
+                    onValueChange={val => {
+                      setClientName(val);
+                      if (selectedClientId) setSelectedClientId(null);
+                    }}
+                    onSelectClient={(client: ClientSuggestionItem) => {
+                      setClientName(client.name);
+                      setClientPhone(client.phone);
+                      if (client.email) setClientEmail(client.email);
+                      setSelectedClientId(client.id);
+                    }}
+                    selectedClientId={selectedClientId}
+                    onClearSelectedClient={() => setSelectedClientId(null)}
+                    studioId={currentStudio?.id || null}
+                    photographerId={user?.id || null}
                     placeholder="VD: Anh Nam & Chị Linh"
-                    className="w-full bg-slate-50/90 dark:bg-zinc-800/80 border border-slate-200 dark:border-zinc-700 rounded-xl px-3.5 py-2.5 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 text-xs transition-all"
+                    inputClassName="w-full bg-slate-50/90 dark:bg-zinc-800/80 border border-slate-200 dark:border-zinc-700 rounded-xl px-3.5 py-2.5 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 text-xs transition-all"
                   />
                 </div>
 
@@ -688,13 +676,26 @@ export const CreateQuoteModal: React.FC<Props> = ({
                   <label className="text-xs text-slate-700 dark:text-zinc-300 font-bold flex items-center gap-1.5">
                     <Phone className="w-3.5 h-3.5 text-orange-500" /> Số Điện Thoại (Zalo) *
                   </label>
-                  <input
-                    type="tel"
+                  <ClientAutocompleteInput
+                    mode="phone"
                     required
                     value={clientPhone}
-                    onChange={e => setClientPhone(e.target.value)}
+                    onValueChange={val => {
+                      setClientPhone(val);
+                      if (selectedClientId) setSelectedClientId(null);
+                    }}
+                    onSelectClient={(client: ClientSuggestionItem) => {
+                      setClientName(client.name);
+                      setClientPhone(client.phone);
+                      if (client.email) setClientEmail(client.email);
+                      setSelectedClientId(client.id);
+                    }}
+                    selectedClientId={selectedClientId}
+                    onClearSelectedClient={() => setSelectedClientId(null)}
+                    studioId={currentStudio?.id || null}
+                    photographerId={user?.id || null}
                     placeholder="VD: 09xx xxx xxx"
-                    className="w-full bg-slate-50/90 dark:bg-zinc-800/80 border border-slate-200 dark:border-zinc-700 rounded-xl px-3.5 py-2.5 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 text-xs transition-all"
+                    inputClassName="w-full bg-slate-50/90 dark:bg-zinc-800/80 border border-slate-200 dark:border-zinc-700 rounded-xl px-3.5 py-2.5 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 text-xs font-sans tabular-nums transition-all"
                   />
                 </div>
 

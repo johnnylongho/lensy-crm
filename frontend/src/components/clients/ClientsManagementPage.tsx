@@ -918,6 +918,7 @@ export const ClientsManagementPage: React.FC = () => {
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         client={selectedClient}
+        allClients={clients}
         onClientUpdated={(updatedClient) => {
           setSelectedClient(updatedClient);
           setClients(prev => prev.map(c => c.id === updatedClient.id ? updatedClient : c));
@@ -926,6 +927,10 @@ export const ClientsManagementPage: React.FC = () => {
           setClients(prev => prev.filter(c => c.id !== deletedId));
           setIsModalOpen(false);
           setSelectedClient(null);
+        }}
+        onClientsMerged={(_targetId, mergedIds) => {
+          setClients(prev => prev.filter(c => !mergedIds.includes(c.id)));
+          fetchClientsFromSupabase();
         }}
       />
 

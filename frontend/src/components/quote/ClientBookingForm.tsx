@@ -25,8 +25,9 @@ import {
 import { PaymentSuccess } from './PaymentSuccess';
 import { getUnavailableDates, DayAvailability, ShiftType } from '../../lib/availabilityService';
 import { InteractiveAvailabilityCalendar } from './InteractiveAvailabilityCalendar';
-import { generateNewShowCode } from '../../utils/showCode';
+import { generateNewShowCode, getCategoryPrefix, getYearMonthCode } from '../../utils/showCode';
 import { encodeVatNotesTag } from '../../utils/vatHelper';
+import { normalizePhoneNumber, isValidRealPhone, resolveOrCreateClientId } from '../../utils/clientPhone';
 
 export interface MakeupArtistOption {
   id: string;
@@ -162,6 +163,77 @@ export const ClientBookingForm: React.FC<Props> = ({
   const [vatTaxCode, setVatTaxCode] = useState('');
   const [vatAddress, setVatAddress] = useState('');
 
+  // Tra cứu SĐT tự động (Auto Phone Lookup, debounce 400ms)
+  const [matchedClient, setMatchedClient] = useState<{
+    id: string;
+    name: string;
+    phone: string;
+    email?: string | null;
+  } | null>(null);
+  const [isLookingUpPhone, setIsLookingUpPhone] = useState(false);
+
+  useEffect(() => {
+    const normalized = normalizePhoneNumber(clientPhone);
+    if (!isSupabaseConfigured || !isValidRealPhone(normalized) || normalized.length !== 10) {
+      setMatchedClient(null);
+      setIsLookingUpPhone(false);
+      return;
+    }
+
+    const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const validStudioId = studioId && UUID_RE.test(studioId) ? studioId : null;
+    const validPhotogId = photographerId && UUID_RE.test(photographerId) ? photographerId : null;
+    if (!validStudioId && !validPhotogId) return;
+
+    let isCancelled = false;
+    setIsLookingUpPhone(true);
+
+    const timer = setTimeout(async () => {
+      try {
+        let query = supabase
+          .from('clients')
+          .select('id, name, phone, email')
+          .limit(200);
+
+        if (validStudioId && validPhotogId) {
+          query = query.or(`studio_id.eq.${validStudioId},photographer_id.eq.${validPhotogId}`);
+        } else if (validStudioId) {
+          query = query.eq('studio_id', validStudioId);
+        } else if (validPhotogId) {
+          query = query.eq('photographer_id', validPhotogId);
+        }
+
+        const { data, error } = await query;
+        if (isCancelled || error || !data) return;
+
+        const found = data.find(c => normalizePhoneNumber(c.phone) === normalized);
+        if (found) {
+          setMatchedClient({
+            id: found.id,
+            name: found.name,
+            phone: found.phone,
+            email: found.email,
+          });
+          setClientName(prev => (prev.trim() ? prev : found.name));
+          if (found.email) {
+            setClientEmail(prev => (prev.trim() ? prev : found.email || ''));
+          }
+        } else {
+          setMatchedClient(null);
+        }
+      } catch (err) {
+        console.warn('[PublicBooking] Lỗi tra cứu SĐT khách hàng:', err);
+      } finally {
+        if (!isCancelled) setIsLookingUpPhone(false);
+      }
+    }, 400);
+
+    return () => {
+      isCancelled = true;
+      clearTimeout(timer);
+    };
+  }, [clientPhone, studioId, photographerId]);
+
   // Nạp danh sách ngày & ca đã được cọc/chốt (Real-time Availability)
   useEffect(() => {
     let isMounted = true;
@@ -284,6 +356,7 @@ export const ClientBookingForm: React.FC<Props> = ({
     setVatCompanyName('');
     setVatTaxCode('');
     setVatAddress('');
+    setMatchedClient(null);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -291,10 +364,12 @@ export const ClientBookingForm: React.FC<Props> = ({
     setIsLoading(true);
     setToastMessage(null);
 
-    const cleanPhone = clientPhone.trim();
+    const rawPhone = clientPhone.trim();
+    const normalizedPhone = normalizePhoneNumber(rawPhone);
+    const cleanPhone = isValidRealPhone(normalizedPhone) ? normalizedPhone : rawPhone;
     const cleanName = clientName.trim();
     const cleanEmail = clientEmail.trim() || null;
-    let resolvedClientId: string | null = null;
+    let resolvedClientId: string | null = matchedClient?.id || null;
 
     if (!cleanName) {
       setToastMessage({
@@ -390,75 +465,42 @@ export const ClientBookingForm: React.FC<Props> = ({
     }
 
     // Sinh mã show chuẩn hóa theo Phương Án 3: [Viết Tắt Gói Chụp]-[YYMM]-[SốThứTự] (VD: PT-2611-01)
-    const quoteToken = generateNewShowCode({
+    const showPrefix = getCategoryPrefix(sessionType, sessionType, shootRequirement);
+    const showYymm = getYearMonthCode(chosenDate);
+    let existingShowTokens: { quote_token: string }[] = [];
+
+    if (isSupabaseConfigured) {
+      try {
+        const { data: existingRows } = await supabase
+          .from('bookings')
+          .select('quote_token')
+          .ilike('quote_token', `${showPrefix}-${showYymm}-%`);
+        if (existingRows) existingShowTokens = existingRows;
+      } catch {
+        // ignore pre-check errors
+      }
+    }
+
+    let quoteToken = generateNewShowCode({
       category: sessionType,
       sessionType: sessionType,
       sessionTitle: shootRequirement,
       eventDate: chosenDate,
+      existingBookings: existingShowTokens,
     });
 
     try {
       if (isSupabaseConfigured) {
-        // 1. Logic kiểm tra (upsert) Client CRM:
-        // Nếu số điện thoại này đã tồn tại trong danh sách khách của thợ ảnh -> lấy client_id cũ.
-        // Nếu chưa -> tạo Client mới.
-        if (photographerId) {
-          try {
-            // Cách A: Thử gọi hàm RPC upsert_client_for_booking (nhanh & nguyên tử)
-            const { data: rpcClientId, error: rpcError } = await supabase.rpc(
-              'upsert_client_for_booking',
-              {
-                p_photographer_id: photographerId,
-                p_name: cleanName,
-                p_phone: cleanPhone,
-                p_email: cleanEmail,
-              }
-            );
-
-            if (!rpcError && rpcClientId) {
-              resolvedClientId = rpcClientId;
-            } else {
-              // Cách B: Fallback truy vấn trực tiếp bảng clients
-              const { data: existingClient } = await supabase
-                .from('clients')
-                .select('id')
-                .eq('photographer_id', photographerId)
-                .eq('phone', cleanPhone)
-                .maybeSingle();
-
-              if (existingClient?.id) {
-                resolvedClientId = existingClient.id;
-                // Cập nhật thông tin mới nhất nếu khách thay đổi tên hoặc email
-                await supabase
-                  .from('clients')
-                  .update({
-                    name: cleanName,
-                    email: cleanEmail,
-                  })
-                  .eq('id', existingClient.id);
-              } else {
-                // Tạo mới Client trong CRM của thợ ảnh
-                const { data: newClient } = await supabase
-                  .from('clients')
-                  .insert([
-                    {
-                      photographer_id: photographerId,
-                      name: cleanName,
-                      phone: cleanPhone,
-                      email: cleanEmail,
-                    },
-                  ])
-                  .select('id')
-                  .single();
-
-                if (newClient?.id) {
-                  resolvedClientId = newClient.id;
-                }
-              }
-            }
-          } catch (clientErr) {
-            console.warn('[Client CRM]: Không thể upsert client_id, tiếp tục lưu booking:', clientErr);
-          }
+        // 1. Logic kiểm tra / liên kết Client CRM (chặn gộp nhầm SĐT rác)
+        if (!resolvedClientId) {
+          resolvedClientId = await resolveOrCreateClientId({
+            selectedClientId: matchedClient?.id || null,
+            studioId: studioId || null,
+            photographerId: photographerId || null,
+            name: cleanName,
+            phone: cleanPhone,
+            email: cleanEmail,
+          });
         }
 
         // 2. Chuẩn bị bản ghi Booking gắn kèm client_id và makeup_artist_id
@@ -493,12 +535,40 @@ export const ClientBookingForm: React.FC<Props> = ({
           newRecord.client_id = resolvedClientId;
         }
 
-        // 3. Thực thi lệnh insert vào Supabase (bảng bookings sử dụng makeup_artist_id, không có cột makeup_artist)
-        const { error } = await supabase
-          .from('bookings')
-          .insert([newRecord]);
+        // 3. Thực thi lệnh insert vào Supabase (tự động đổi mã quote_token nếu trùng do RLS hoặc race condition)
+        let insertError: any = null;
+        for (let attempt = 0; attempt < 6; attempt++) {
+          newRecord.quote_token = quoteToken;
+          const { error } = await supabase
+            .from('bookings')
+            .insert([newRecord]);
 
-        if (error) throw error;
+          if (!error) {
+            insertError = null;
+            break;
+          }
+
+          const isDuplicateToken =
+            error.code === '23505' ||
+            String(error.message || '').includes('bookings_quote_token_key');
+
+          if (!isDuplicateToken) {
+            insertError = error;
+            break;
+          }
+
+          const randomSuffix = Math.random().toString(36).substring(2, 5).toUpperCase();
+          const seqMatch = quoteToken.match(/-(\d{2})$/);
+          if (seqMatch && attempt < 3) {
+            const nextNum = String(parseInt(seqMatch[1], 10) + 1).padStart(2, '0');
+            quoteToken = `${showPrefix}-${showYymm}-${nextNum}`;
+          } else {
+            quoteToken = `${showPrefix}-${showYymm}-${randomSuffix}`;
+          }
+          insertError = error;
+        }
+
+        if (insertError) throw insertError;
 
         const chosenMUA = assignedMUAId ? muaList.find(m => m.id === assignedMUAId) : null;
         const createdRecordForState = {
@@ -790,7 +860,7 @@ export const ClientBookingForm: React.FC<Props> = ({
                   <span>Số Điện Thoại (Zalo)</span>
                 </span>
                 <span className="text-[10px] text-orange-600 dark:text-orange-400 font-bold uppercase tracking-wider">
-                  (Bắt buộc)
+                  {isLookingUpPhone ? 'Đang tra cứu...' : '(Bắt buộc)'}
                 </span>
               </label>
               <input
@@ -799,9 +869,21 @@ export const ClientBookingForm: React.FC<Props> = ({
                 value={clientPhone}
                 onChange={e => setClientPhone(e.target.value)}
                 placeholder="VD: 0912345678"
-                className="w-full bg-slate-50 dark:bg-zinc-950/60 border border-slate-200 dark:border-white/10 focus:border-orange-500 focus:ring-1 focus:ring-orange-500 rounded-xl px-3.5 py-2.5 text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-600 focus:outline-none transition-colors"
+                className="w-full bg-slate-50 dark:bg-zinc-950/60 border border-slate-200 dark:border-white/10 focus:border-orange-500 focus:ring-1 focus:ring-orange-500 rounded-xl px-3.5 py-2.5 text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-600 font-sans tabular-nums focus:outline-none transition-colors"
               />
             </div>
+
+            {/* Thẻ chào mừng tự động khi nhận diện SĐT khách hàng thân thiết */}
+            {matchedClient && (
+              <div className="sm:col-span-2 p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs flex items-start gap-2.5 animate-fadeIn">
+                <UserCheck className="w-4 h-4 text-emerald-600 flex-shrink-0 mt-0.5" />
+                <div className="flex-1 leading-relaxed">
+                  <span>
+                    Chào mừng <strong className="font-bold">{matchedClient.name}</strong> quay trở lại! Hệ thống đã nhận diện hồ sơ khách hàng thân thiết của bạn (bạn vẫn có thể chỉnh sửa tên ở trên nếu cần).
+                  </span>
+                </div>
+              </div>
+            )}
 
             {/* Toàn chiều rộng (Full width): Ghi chú thêm (Textarea nhỏ, 2 dòng) */}
             <div className="sm:col-span-2">
@@ -1003,8 +1085,8 @@ export const ClientBookingForm: React.FC<Props> = ({
           )}
         </div>
 
-        {/* CTA Cuối Cùng: Nút lớn Xác Nhận Yêu Cầu & Thanh Toán Cọc (Sticky đáy màn hình trên Mobile, chiều cao >= 48px) */}
-        <div className="w-full sticky bottom-3 z-30 sm:static sm:z-auto pt-2 pb-1 bg-white/95 dark:bg-zinc-950/95 sm:bg-transparent backdrop-blur-md sm:backdrop-blur-none p-2 sm:p-0 rounded-2xl sm:rounded-none border border-slate-200/60 dark:border-white/10 sm:border-0 shadow-lg sm:shadow-none">
+        {/* CTA Cuối Cùng: Nút lớn Xác Nhận Yêu Cầu & Thanh Toán Cọc */}
+        <div className="w-full sticky bottom-3 z-30 sm:static sm:z-auto pt-2">
           <button
             type="submit"
             disabled={isLoading}

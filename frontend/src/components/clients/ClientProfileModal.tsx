@@ -4,6 +4,7 @@ import { STATUS_CONFIG } from '../dashboard/BookingStatusSelect';
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
 import { formatCurrencyVND, parseCurrencyVND } from '../../utils/currency';
 import { generateNewShowCode, formatShowCode } from '../../utils/showCode';
+import { removeVietnameseTones, normalizePhoneNumber, isValidRealPhone } from '../../utils/clientPhone';
 import {
   X,
   Phone,
@@ -23,6 +24,8 @@ import {
   Plus,
   Trash2,
   Loader2,
+  GitMerge,
+  Search,
 } from 'lucide-react';
 
 export interface ClientProfileData {
@@ -44,16 +47,20 @@ interface Props {
   isOpen: boolean;
   onClose: () => void;
   client: ClientProfileData | null;
+  allClients?: ClientProfileData[];
   onClientUpdated?: (updatedClient: ClientProfileData) => void;
   onClientDeleted?: (clientId: string) => void;
+  onClientsMerged?: (targetClientId: string, mergedSourceIds: string[]) => void;
 }
 
 export const ClientProfileModal: React.FC<Props> = ({
   isOpen,
   onClose,
   client,
+  allClients = [],
   onClientUpdated,
   onClientDeleted,
+  onClientsMerged,
 }) => {
   // Local state của Client để phản hồi tức thì khi người dùng chỉnh sửa
   const [currentClient, setCurrentClient] = useState<ClientProfileData | null>(client);
@@ -115,6 +122,12 @@ export const ClientProfileModal: React.FC<Props> = ({
   const [isSaving, setIsSaving] = useState(false);
   const [toastMessage, setToastMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
+  // Gộp hồ sơ trùng (Merge Duplicate Clients)
+  const [isMergeOpen, setIsMergeOpen] = useState(false);
+  const [mergeSearch, setMergeSearch] = useState('');
+  const [selectedMergeIds, setSelectedMergeIds] = useState<string[]>([]);
+  const [isMerging, setIsMerging] = useState(false);
+
   // Đồng bộ props client vào local state khi mở modal
   useEffect(() => {
     if (client) {
@@ -126,6 +139,9 @@ export const ClientProfileModal: React.FC<Props> = ({
       setEditingBookingId(null);
       setIsAddingPastShoot(false);
       setDeletingBooking(null);
+      setIsMergeOpen(false);
+      setMergeSearch('');
+      setSelectedMergeIds([]);
     }
   }, [client]);
 
@@ -565,7 +581,10 @@ export const ClientProfileModal: React.FC<Props> = ({
                 {/* Nút bật/tắt form sửa thông tin khách */}
                 <button
                   type="button"
-                  onClick={() => setIsEditingClientInfo(!isEditingClientInfo)}
+                  onClick={() => {
+                    setIsEditingClientInfo(!isEditingClientInfo);
+                    setIsMergeOpen(false);
+                  }}
                   className={`p-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer flex items-center gap-1 ${
                     isEditingClientInfo
                       ? 'bg-orange-500 text-white border-orange-500 shadow-sm'
@@ -576,6 +595,27 @@ export const ClientProfileModal: React.FC<Props> = ({
                   <Pencil className="w-3.5 h-3.5" />
                   <span className="text-[11px]">{isEditingClientInfo ? 'Đóng form' : 'Sửa Hồ Sơ'}</span>
                 </button>
+
+                {/* Nút Gộp Hồ Sơ Trùng (Merge) */}
+                {allClients.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsMergeOpen(!isMergeOpen);
+                      setIsEditingClientInfo(false);
+                      setSelectedMergeIds([]);
+                    }}
+                    className={`p-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer flex items-center gap-1 ${
+                      isMergeOpen
+                        ? 'bg-purple-600 text-white border-purple-600 shadow-sm'
+                        : 'bg-purple-50 dark:bg-purple-950/40 hover:bg-purple-100 dark:hover:bg-purple-900/50 border-purple-200 dark:border-purple-700/60 text-purple-700 dark:text-purple-300'
+                    }`}
+                    title="Gộp các hồ sơ bị trùng về hồ sơ gốc này"
+                  >
+                    <GitMerge className="w-3.5 h-3.5" />
+                    <span className="text-[11px]">Gộp Hồ Sơ Trùng (Merge)</span>
+                  </button>
+                )}
               </div>
 
               {/* Thông tin liên hệ */}
@@ -638,6 +678,238 @@ export const ClientProfileModal: React.FC<Props> = ({
               <span>{toastMessage.text}</span>
             </div>
           )}
+
+          {/* GỘP HỒ SƠ TRÙNG (MERGE DUPLICATES) */}
+          {isMergeOpen && (() => {
+            const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+            const normQuery = removeVietnameseTones(mergeSearch);
+            const phoneQuery = normalizePhoneNumber(mergeSearch);
+            const candidates = allClients.filter(c => {
+              if (c.id === currentClient.id) return false;
+              if (!mergeSearch.trim()) return true;
+              const matchName = removeVietnameseTones(c.name).includes(normQuery);
+              const matchPhone = phoneQuery.length > 0 && normalizePhoneNumber(c.phone).includes(phoneQuery);
+              return matchName || matchPhone;
+            });
+
+            const selectedSources = allClients.filter(c => selectedMergeIds.includes(c.id));
+            const extraBookingsCount = selectedSources.reduce((s, c) => s + (c.bookings?.length || c.totalBookings || 0), 0);
+            const extraLtv = selectedSources.reduce((s, c) => s + Number(c.totalSpent || 0), 0);
+
+            const handleConfirmMerge = async () => {
+              if (selectedSources.length === 0) return;
+              setIsMerging(true);
+              try {
+                const targetIsUuid = UUID_RE.test(currentClient.id);
+                const targetPhoneClean = isValidRealPhone(currentClient.phone)
+                  ? normalizePhoneNumber(currentClient.phone)
+                  : currentClient.phone;
+
+                const bookingIdsToMove = selectedSources
+                  .flatMap(s => s.bookings || [])
+                  .map(b => b.id)
+                  .filter(id => Boolean(id) && !id.startsWith('ev-'));
+
+                const realSourceClientIds = selectedSources
+                  .map(s => s.id)
+                  .filter(id => UUID_RE.test(id));
+
+                if (isSupabaseConfigured) {
+                  if (bookingIdsToMove.length > 0) {
+                    const bookingUpdate: Record<string, any> = {
+                      client_name: currentClient.name,
+                      client_phone: targetPhoneClean,
+                      client_email: currentClient.email || null,
+                    };
+                    if (targetIsUuid) bookingUpdate.client_id = currentClient.id;
+                    const { error: moveErr } = await supabase
+                      .from('bookings')
+                      .update(bookingUpdate)
+                      .in('id', bookingIdsToMove);
+                    if (moveErr) throw moveErr;
+                  }
+
+                  if (targetIsUuid && realSourceClientIds.length > 0) {
+                    await supabase
+                      .from('bookings')
+                      .update({
+                        client_id: currentClient.id,
+                        client_name: currentClient.name,
+                        client_phone: targetPhoneClean,
+                      })
+                      .in('client_id', realSourceClientIds);
+
+                    const { error: delErr } = await supabase
+                      .from('clients')
+                      .delete()
+                      .in('id', realSourceClientIds);
+                    if (delErr) throw delErr;
+                  }
+                }
+
+                // Gom toàn bộ bookings về 1 danh sách duy nhất & tính lại LTV
+                const mergedMap = new Map<string, CalendarEvent>();
+                (currentClient.bookings || []).forEach(b => mergedMap.set(b.id, b));
+                selectedSources.forEach(src => {
+                  (src.bookings || []).forEach(b => {
+                    mergedMap.set(b.id, {
+                      ...b,
+                      client_id: targetIsUuid ? currentClient.id : b.client_id,
+                      clientName: currentClient.name,
+                      clientPhone: targetPhoneClean,
+                    });
+                  });
+                });
+
+                const mergedBookings = Array.from(mergedMap.values());
+                const updatedTarget = recalculateClientMetrics(
+                  mergedBookings,
+                  currentClient.name,
+                  targetPhoneClean,
+                  currentClient.email
+                );
+
+                setCurrentClient(updatedTarget);
+                setIsMergeOpen(false);
+                setSelectedMergeIds([]);
+                if (onClientUpdated) onClientUpdated(updatedTarget);
+                if (onClientsMerged) onClientsMerged(currentClient.id, selectedMergeIds);
+                window.dispatchEvent(new CustomEvent('lensy:refresh-bookings'));
+
+                setToastMessage({
+                  type: 'success',
+                  text: `Đã gộp ${selectedSources.length} hồ sơ trùng (+${extraBookingsCount} show) về "${currentClient.name}" thành công!`,
+                });
+              } catch (err: any) {
+                console.error('Lỗi khi gộp hồ sơ trùng:', err);
+                setToastMessage({
+                  type: 'error',
+                  text: `Không thể gộp hồ sơ: ${err.message || 'Vui lòng thử lại'}`,
+                });
+              } finally {
+                setIsMerging(false);
+              }
+            };
+
+            return (
+              <div className="p-4 sm:p-5 rounded-2xl bg-purple-50/60 dark:bg-zinc-800/80 border border-purple-200 dark:border-purple-500/30 space-y-3.5 animate-fadeIn">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-purple-100 dark:border-zinc-700/60 pb-2">
+                  <span className="text-xs font-bold uppercase tracking-wider text-purple-700 dark:text-purple-300 flex items-center gap-1.5">
+                    <GitMerge className="w-3.5 h-3.5" />
+                    <span>Gộp Hồ Sơ Trùng Vào "{currentClient.name}"</span>
+                  </span>
+                  <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                    Chuyển toàn bộ lịch chụp & cộng dồn LTV về hồ sơ gốc này
+                  </span>
+                </div>
+
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={mergeSearch}
+                    onChange={e => setMergeSearch(e.target.value)}
+                    placeholder="Tìm hồ sơ trùng theo tên hoặc SĐT..."
+                    className="w-full pl-9 pr-3 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-purple-200 dark:border-zinc-700 text-xs text-zinc-900 dark:text-zinc-100 outline-none focus:border-purple-500"
+                  />
+                </div>
+
+                <div className="max-h-48 overflow-y-auto space-y-1.5 pr-1">
+                  {candidates.length === 0 ? (
+                    <div className="text-center py-4 text-xs text-zinc-500 dark:text-zinc-400">
+                      Không tìm thấy hồ sơ nào khác để gộp.
+                    </div>
+                  ) : (
+                    candidates.map(cand => {
+                      const isChecked = selectedMergeIds.includes(cand.id);
+                      return (
+                        <label
+                          key={cand.id}
+                          className={`flex items-center justify-between gap-3 p-2.5 rounded-xl border cursor-pointer transition-all ${
+                            isChecked
+                              ? 'bg-purple-100/70 dark:bg-purple-950/50 border-purple-400 dark:border-purple-500'
+                              : 'bg-white dark:bg-zinc-900 border-zinc-200 dark:border-zinc-700 hover:border-purple-300'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={isChecked}
+                              onChange={() =>
+                                setSelectedMergeIds(prev =>
+                                  prev.includes(cand.id)
+                                    ? prev.filter(id => id !== cand.id)
+                                    : [...prev, cand.id]
+                                )
+                              }
+                              className="w-4 h-4 rounded border-purple-300 text-purple-600 focus:ring-purple-500 cursor-pointer"
+                            />
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold text-zinc-900 dark:text-white truncate">
+                                {cand.name}
+                              </div>
+                              <div className="text-[11px] text-zinc-500 dark:text-zinc-400 font-sans tabular-nums">
+                                {cand.phone || 'Chưa có SĐT'}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="text-right flex-shrink-0 font-sans tabular-nums">
+                            <span className="text-[11px] font-bold text-zinc-700 dark:text-zinc-200 block">
+                              {cand.totalBookings} show
+                            </span>
+                            <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                              {Number(cand.totalSpent || 0).toLocaleString('vi-VN')} đ
+                            </span>
+                          </div>
+                        </label>
+                      );
+                    })
+                  )}
+                </div>
+
+                {selectedSources.length > 0 && (
+                  <div className="p-2.5 rounded-xl bg-white dark:bg-zinc-900 border border-purple-200 dark:border-purple-700/50 text-[11px] text-zinc-700 dark:text-zinc-300 font-sans tabular-nums">
+                    Sẽ gộp <strong className="text-purple-700 dark:text-purple-300">{selectedSources.length}</strong> hồ sơ (+
+                    <strong>{extraBookingsCount}</strong> show, +
+                    <strong className="text-emerald-600">{extraLtv.toLocaleString('vi-VN')} đ</strong> LTV) vào{' '}
+                    <strong>{currentClient.name}</strong> và xóa các bản ghi trùng.
+                  </div>
+                )}
+
+                <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsMergeOpen(false);
+                      setSelectedMergeIds([]);
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-zinc-200 dark:bg-zinc-700 hover:bg-zinc-300 text-zinc-700 dark:text-zinc-300 text-xs font-bold cursor-pointer"
+                  >
+                    Hủy
+                  </button>
+                  <button
+                    type="button"
+                    disabled={selectedMergeIds.length === 0 || isMerging}
+                    onClick={handleConfirmMerge}
+                    className="px-4 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 disabled:opacity-40 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
+                  >
+                    {isMerging ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <span>Đang gộp...</span>
+                      </>
+                    ) : (
+                      <>
+                        <GitMerge className="w-3.5 h-3.5" />
+                        <span>Xác Nhận Gộp Hồ Sơ</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
 
           {/* FORM CHỈNH SỬA THÔNG TIN KHÁCH HÀNG (TÊN, SĐT, EMAIL) */}
           {isEditingClientInfo && (

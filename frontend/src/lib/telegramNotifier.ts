@@ -322,3 +322,53 @@ export const notifyStudioAnnouncement = async (
 
   return sendTelegramNotification(text, studioId);
 };
+
+/**
+ * Mẫu thông báo: Cập nhật / dời lịch chụp (Reschedule Booking) gửi cho Ekip qua Group Telegram
+ */
+export const notifyBookingRescheduled = async (
+  booking: {
+    clientName: string;
+    clientPhone?: string;
+    oldEventDate: string;
+    newEventDate: string;
+    oldStartTime?: string;
+    oldEndTime?: string;
+    newStartTime: string;
+    newEndTime: string;
+    location?: string;
+    quoteToken?: string;
+  },
+  studioId?: string | null,
+  studioName = 'Lensy Studio'
+) => {
+  let targetId = studioId;
+  let config = getTelegramConfig(targetId);
+  if ((!config.isEnabled || !config.botToken.trim() || !config.chatId.trim()) && studioId) {
+    const fallbackConfig = getTelegramConfig(null);
+    if (fallbackConfig.isEnabled && fallbackConfig.botToken.trim() && fallbackConfig.chatId.trim()) {
+      targetId = null;
+      config = fallbackConfig;
+    }
+  }
+  if (!config.isEnabled || !config.botToken.trim() || !config.chatId.trim()) {
+    return { success: false, message: 'Telegram Bot chưa được kích hoạt.' };
+  }
+
+  const oldTimeRange = booking.oldStartTime
+    ? `${booking.oldStartTime}${booking.oldEndTime ? ` - ${booking.oldEndTime}` : ''}`
+    : '';
+  const newTimeRange = `${booking.newStartTime}${booking.newEndTime ? ` - ${booking.newEndTime}` : ''}`;
+
+  const text =
+    `🔄 <b>CẬP NHẬT LỊCH CHỤP (RESCHEDULE)!</b>\n\n` +
+    `👤 <b>Khách hàng:</b> ${booking.clientName}\n` +
+    (booking.clientPhone ? `📞 <b>SĐT:</b> ${booking.clientPhone}\n` : '') +
+    `📅 <b>Lịch cũ:</b> <s>${booking.oldEventDate}${oldTimeRange ? ` (${oldTimeRange})` : ''}</s>\n` +
+    `✅ <b>Lịch mới:</b> <b>${booking.newEventDate} (${newTimeRange})</b>\n` +
+    (booking.location ? `📍 <b>Địa điểm:</b> ${booking.location}\n` : '') +
+    (booking.quoteToken ? `🔖 <b>Mã Show:</b> <code>${booking.quoteToken}</code>\n` : '') +
+    `🏢 <i>${studioName}</i>`;
+
+  return sendTelegramNotification(text, targetId);
+};

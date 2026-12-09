@@ -7,8 +7,6 @@ import {
   StaffInfo,
   CrewAssignmentItem,
   CrewRole,
-  ProofingSession,
-  ProofingItem,
 } from '../../types';
 import { useAuth } from '../../context/AuthContext';
 import { useWorkspace } from '../../context/WorkspaceContext';
@@ -22,6 +20,9 @@ import {
 import { STANDARD_CATEGORIES, getCategoryConfig, normalizeCategory } from '../../utils/categoryConfig';
 import { formatCurrencyVND, parseCurrencyVND } from '../../utils/currency';
 import { formatShowCode } from '../../utils/showCode';
+import { notifyBookingRescheduled } from '../../lib/telegramNotifier';
+import { ClientAutocompleteInput, ClientSuggestionItem } from '../common/ClientAutocompleteInput';
+import { resolveOrCreateClientId, normalizePhoneNumber, isValidRealPhone } from '../../utils/clientPhone';
 import {
   X,
   Calendar,
@@ -41,86 +42,62 @@ import {
   Trash2,
   Tag,
   Calculator,
+  User,
   UserCheck,
-  Pencil,
   Download,
   ExternalLink,
   Link as LinkIcon,
   Copy,
   Check,
-  Share2,
-  Gift,
   Send,
   QrCode,
   Users,
   FolderOpen,
-  FileCheck2,
-  Lock,
-  Unlock,
-  Image as ImageIcon,
-  Upload,
-  Heart,
-  Zap,
-  CheckSquare,
-  Square,
   DollarSign,
   Wallet,
+  FileText,
+  Sparkles,
 } from 'lucide-react';
-import { batchCompressImages } from '../../utils/imageCompressor';
 import { openZaloChat, generatePhotoDeliveryMessage } from '../../lib/zaloMessenger';
-import { VerifiedBadge } from '../common/VerifiedBadge';
 import { generateGoogleCalendarUrl, downloadIcsFile } from '../../utils/googleCalendarSync';
-import { downloadRawFilterBatchScript } from '../../utils/rawBatchScriptGenerator';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const CREW_ROLE_CONFIG: Record<CrewRole, { label: string; badgeClass: string; dotColor: string }> = {
   lead_photographer: {
     label: 'Thợ chụp chính',
-    badgeClass: 'bg-amber-500/10 text-amber-300 border-amber-500/30',
-    dotColor: 'bg-amber-400',
+    badgeClass: 'bg-amber-50 text-amber-700 border-amber-200',
+    dotColor: 'bg-amber-500',
   },
   videographer: {
     label: 'Quay phim / Video',
-    badgeClass: 'bg-indigo-500/10 text-indigo-300 border-indigo-500/30',
-    dotColor: 'bg-indigo-400',
+    badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+    dotColor: 'bg-indigo-500',
   },
   makeup_artist: {
     label: 'Makeup & Hair',
-    badgeClass: 'bg-fuchsia-500/10 text-fuchsia-300 border-fuchsia-500/30',
-    dotColor: 'bg-fuchsia-400',
+    badgeClass: 'bg-fuchsia-50 text-fuchsia-700 border-fuchsia-200',
+    dotColor: 'bg-fuchsia-500',
   },
   assistant: {
     label: 'Trợ lý / Ánh sáng',
-    badgeClass: 'bg-sky-500/10 text-sky-300 border-sky-500/30',
-    dotColor: 'bg-sky-400',
+    badgeClass: 'bg-sky-50 text-sky-700 border-sky-200',
+    dotColor: 'bg-sky-500',
   },
   retoucher: {
     label: 'Retoucher / Hậu kỳ',
-    badgeClass: 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30',
-    dotColor: 'bg-emerald-400',
+    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    dotColor: 'bg-emerald-500',
   },
   other: {
     label: 'Khác / Hỗ trợ',
-    badgeClass: 'bg-slate-500/10 text-slate-300 border-slate-500/30',
+    badgeClass: 'bg-slate-100 text-slate-700 border-slate-300',
     dotColor: 'bg-slate-400',
   },
 };
 
-const DEMO_GALLERY_PHOTOS = [
-  { filename: '6N7A0663.JPG', url: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=800&q=80' },
-  { filename: '6N7A0642.JPG', url: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&w=800&q=80' },
-  { filename: '6N7A0574.JPG', url: 'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?auto=format&fit=crop&w=800&q=80' },
-  { filename: '6N7A0589.JPG', url: 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&w=800&q=80' },
-  { filename: '6N7A0601.JPG', url: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=800&q=80' },
-  { filename: '6N7A0612.JPG', url: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=800&q=80' },
-  { filename: '6N7A0625.JPG', url: 'https://images.unsplash.com/photo-1519741497674-611481863552?auto=format&fit=crop&w=800&q=80' },
-  { filename: '6N7A0633.JPG', url: 'https://images.unsplash.com/photo-1511285560929-80b456fea0bc?auto=format&fit=crop&w=800&q=80' },
-  { filename: '6N7A0650.JPG', url: 'https://images.unsplash.com/photo-1469334031218-e382a71b716b?auto=format&fit=crop&w=800&q=80' },
-  { filename: '6N7A0671.JPG', url: 'https://images.unsplash.com/photo-1500917293891-ef795e70e1f6?auto=format&fit=crop&w=800&q=80' },
-  { filename: '6N7A0682.JPG', url: 'https://images.unsplash.com/photo-1529139574466-a303027c1d8b?auto=format&fit=crop&w=800&q=80' },
-  { filename: '6N7A0695.JPG', url: 'https://images.unsplash.com/photo-1492562080023-ab3db95bfbce?auto=format&fit=crop&w=800&q=80' },
-];
+const INPUT_LIGHT_CLASS =
+  'w-full px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 text-xs font-sans text-slate-900 placeholder-slate-400 focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 transition-all';
 
 interface Props {
   isOpen: boolean;
@@ -141,7 +118,7 @@ export const BookingDetailModal: React.FC<Props> = ({
 }) => {
   const { user } = useAuth();
   const { currentStudio } = useWorkspace();
-  const [activeTab, setActiveTab] = useState<'crew' | 'gears' | 'expenses' | 'delivery'>('crew');
+  const [activeTab, setActiveTab] = useState<'crew' | 'gears' | 'expenses'>('crew');
   const [gears, setGears] = useState<GearItem[]>([]);
   const [isLoadingGears, setIsLoadingGears] = useState(false);
   const [selectedGearIds, setSelectedGearIds] = useState<string[]>([]);
@@ -149,23 +126,22 @@ export const BookingDetailModal: React.FC<Props> = ({
   const [gearSearch, setGearSearch] = useState('');
   const [gearCategory, setGearCategory] = useState<string>('all');
 
-  // Photo Delivery & Client Proofing States
+  // Reschedule & Client Info States
+  const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
+  const [clientName, setClientName] = useState('');
+  const [clientPhone, setClientPhone] = useState('');
+  const [eventDate, setEventDate] = useState('');
+  const [startTime, setStartTime] = useState('08:00');
+  const [endTime, setEndTime] = useState('12:00');
+  const [shootLocation, setShootLocation] = useState('');
+  const [showNotes, setShowNotes] = useState('');
+
+  // Google Drive Delivery States
   const [deliveryLink, setDeliveryLink] = useState('');
   const [deliveryNotes, setDeliveryNotes] = useState('');
   const [deliveryDate, setDeliveryDate] = useState('');
   const [markAsDelivered, setMarkAsDelivered] = useState(false);
-  const [copiedPortalLink, setCopiedPortalLink] = useState(false);
-  const [proofingSession, setProofingSession] = useState<ProofingSession>({
-    drive_preview_link: '',
-    max_selections: 20,
-    selected_filenames: [],
-    items: [],
-    is_locked: false,
-  });
-  const [copiedLightroomQuery, setCopiedLightroomQuery] = useState(false);
-  const [isUploadingPreviews, setIsUploadingPreviews] = useState(false);
-  const [uploadProgress, setUploadProgress] = useState<{ current: number; total: number } | null>(null);
-  const [retouchedMap, setRetouchedMap] = useState<Record<string, boolean>>({});
+  const [copiedDriveLink, setCopiedDriveLink] = useState(false);
 
   // Staff Assignment States
   const [assignedPhotographerId, setAssignedPhotographerId] = useState<string>('');
@@ -189,10 +165,25 @@ export const BookingDetailModal: React.FC<Props> = ({
   // Direct Financial & Package Pricing States
   const [packagePrice, setPackagePrice] = useState<number>(booking?.packagePrice || 0);
   const [paidAmount, setPaidAmount] = useState<number>(
-    booking?.paidAmount && booking.paidAmount > 0 
-      ? booking.paidAmount 
+    booking?.paidAmount && booking.paidAmount > 0
+      ? booking.paidAmount
       : (booking?.depositAmount || 0)
   );
+
+  // Job Costing States
+  const [expenseItems, setExpenseItems] = useState<ExpenseItem[]>([]);
+  const [newExpenseName, setNewExpenseName] = useState('');
+  const [newExpenseAmount, setNewExpenseAmount] = useState<number | string>('');
+
+  const [isSaving, setIsSaving] = useState(false);
+  const [toastMessage, setToastMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  useEffect(() => {
+    if (toastMessage) {
+      const timer = setTimeout(() => setToastMessage(null), 4000);
+      return () => clearTimeout(timer);
+    }
+  }, [toastMessage]);
 
   // Fetch danh sách gói chụp của studio từ bảng packages
   useEffect(() => {
@@ -217,24 +208,18 @@ export const BookingDetailModal: React.FC<Props> = ({
     fetchStudioPackages();
   }, [booking?.studio_id, booking?.photographer_id]);
 
-  // Job Costing States
-  const [expenseItems, setExpenseItems] = useState<ExpenseItem[]>([]);
-  const [newExpenseName, setNewExpenseName] = useState('');
-  const [newExpenseAmount, setNewExpenseAmount] = useState<number | string>('');
-
-  const [isSaving, setIsSaving] = useState(false);
-  const [toastMessage, setToastMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
-
-  useEffect(() => {
-    if (toastMessage) {
-      const timer = setTimeout(() => setToastMessage(null), 4000);
-      return () => clearTimeout(timer);
-    }
-  }, [toastMessage]);
-
-  // Sync selected gears, staff & expenses whenever booking changes
+  // Sync states whenever booking changes
   useEffect(() => {
     if (booking) {
+      setSelectedClientId(booking.client_id || null);
+      setClientName(booking.clientName || '');
+      setClientPhone(booking.clientPhone || '');
+      setEventDate(booking.eventDate ? booking.eventDate.substring(0, 10) : '');
+      setStartTime(booking.startTime ? booking.startTime.substring(0, 5) : '08:00');
+      setEndTime(booking.endTime ? booking.endTime.substring(0, 5) : '12:00');
+      setShootLocation(booking.location || '');
+      setShowNotes(booking.notes || '');
+
       setSelectedGearIds(booking.assignedGears || []);
       setIsOverrideConfirmed(false);
       setExpenseItems(booking.expenseDetails || []);
@@ -245,7 +230,9 @@ export const BookingDetailModal: React.FC<Props> = ({
       setSelectedCategory(normalizeCategory(booking.category || booking.sessionType));
       setPackageType(booking.package_type || '');
       setPackagePrice(booking.packagePrice || 0);
-      setPaidAmount(booking.paidAmount && booking.paidAmount > 0 ? booking.paidAmount : (booking.depositAmount || 0));
+      setPaidAmount(
+        booking.paidAmount && booking.paidAmount > 0 ? booking.paidAmount : (booking.depositAmount || 0)
+      );
       setDeliveryLink(booking.drive_delivery_link || '');
       setDeliveryNotes(booking.delivery_notes || '');
       setDeliveryDate(
@@ -258,16 +245,7 @@ export const BookingDetailModal: React.FC<Props> = ({
           booking.status === 'done' ||
           booking.status === 'hoan_thanh'
       );
-
-      setProofingSession(
-        booking.proofing_session || {
-          drive_preview_link: booking.drive_delivery_link || '',
-          max_selections: 20,
-          selected_filenames: [],
-          items: [],
-          is_locked: false,
-        }
-      );
+      setCopiedDriveLink(false);
 
       if (booking.crew_assignments && booking.crew_assignments.length > 0) {
         setCrewMembers(booking.crew_assignments);
@@ -355,69 +333,41 @@ export const BookingDetailModal: React.FC<Props> = ({
           }
         }
 
-        // Demo / Fallback Staff
-        setStudioMembers([
-          {
-            id: 'sm-p1',
-            studio_id: 'studio-1',
-            user_id: 'u-photo-1',
-            role: 'photographer',
-            status: 'approved',
-            facebook_url: 'https://facebook.com/johnnylongho',
-            is_verified: true,
-            user: {
-              id: 'u-photo-1',
-              full_name: 'Johnny Long (Lead Photo)',
-              email: 'johnny@lensy.io',
-              phone: '0901234567',
-              avatar_url: '/mirmia-logo.png',
-              facebook_url: 'https://facebook.com/johnnylongho',
+        // Demo / Fallback Staff (không chèn ảnh AI)
+        if (!isSupabaseConfigured) {
+          setStudioMembers([
+            {
+              id: 'sm-p1',
+              studio_id: 'studio-1',
+              user_id: 'u-photo-1',
+              role: 'photographer',
+              status: 'approved',
               is_verified: true,
+              user: {
+                id: 'u-photo-1',
+                full_name: 'Thợ Chụp Chính',
+                email: 'photo@lensy.io',
+                phone: '0901234567',
+                is_verified: true,
+              },
             },
-          },
-          {
-            id: 'sm-p2',
-            studio_id: 'studio-1',
-            user_id: 'u-photo-2',
-            role: 'photographer',
-            status: 'approved',
-            user: {
-              id: 'u-photo-2',
-              full_name: 'Minh Hoàng (Second Shooter)',
-              email: 'hoang.photo@lensy.io',
-              phone: '0912345678',
-              avatar_url: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150',
+            {
+              id: 'sm-m1',
+              studio_id: 'studio-1',
+              user_id: 'u-mua-1',
+              role: 'makeup_artist',
+              status: 'approved',
+              user: {
+                id: 'u-mua-1',
+                full_name: 'Chuyên Viên Makeup',
+                email: 'mua@lensy.io',
+                phone: '0988776655',
+              },
             },
-          },
-          {
-            id: 'sm-m1',
-            studio_id: 'studio-1',
-            user_id: 'u-mua-1',
-            role: 'makeup_artist',
-            status: 'approved',
-            user: {
-              id: 'u-mua-1',
-              full_name: 'Lan Anh MUA (Lead MUA)',
-              email: 'lananh.makeup@gmail.com',
-              phone: '0988776655',
-              avatar_url: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150',
-            },
-          },
-          {
-            id: 'sm-m2',
-            studio_id: 'studio-1',
-            user_id: 'u-mua-2',
-            role: 'makeup_artist',
-            status: 'approved',
-            user: {
-              id: 'u-mua-2',
-              full_name: 'Bảo Trâm Makeup (Bridal Specialist)',
-              email: 'baotram.mua@gmail.com',
-              phone: '0933221100',
-              avatar_url: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=150',
-            },
-          },
-        ]);
+          ]);
+        } else {
+          setStudioMembers([]);
+        }
       } catch (err) {
         console.warn('Lỗi khi tải nhân sự Studio:', err);
       }
@@ -537,7 +487,7 @@ export const BookingDetailModal: React.FC<Props> = ({
     });
   };
 
-  // Quét xung đột lịch Nhân sự theo ngày + khung giờ
+  // Quét xung đột lịch Nhân sự theo ngày + khung giờ ĐANG CHỈNH SỬA
   const activeStaffConflicts: StaffConflictDetail[] = useMemo(() => {
     if (!booking) return [];
     const staffToCheck: Array<{ userId?: string | null; name: string; roleLabel: string }> = [];
@@ -576,26 +526,47 @@ export const BookingDetailModal: React.FC<Props> = ({
     });
 
     return checkAssignedStaffConflicts(
-      booking.eventDate,
+      eventDate || booking.eventDate,
       booking.id,
       staffToCheck,
       allBookings,
-      booking.startTime,
-      booking.endTime
+      startTime || booking.startTime,
+      endTime || booking.endTime
     );
-  }, [booking, assignedPhotographerId, assignedMakeupId, crewMembers, studioMembers, allBookings]);
+  }, [booking, eventDate, startTime, endTime, assignedPhotographerId, assignedMakeupId, crewMembers, studioMembers, allBookings]);
 
   if (!isOpen || !booking) return null;
+
+  const effectiveEventDate = eventDate || booking.eventDate;
+  const effectiveStartTime = startTime || booking.startTime || '08:00';
+  const effectiveEndTime = endTime || booking.endTime || '12:00';
+  const effectiveLocation = shootLocation.trim() || booking.location || 'Tại Studio';
+  const effectiveClientName = clientName.trim() || booking.clientName;
+
+  const isRescheduled =
+    effectiveEventDate !== (booking.eventDate || '').substring(0, 10) ||
+    effectiveStartTime !== (booking.startTime || '').substring(0, 5) ||
+    effectiveEndTime !== (booking.endTime || '').substring(0, 5);
+
+  const previewBooking: CalendarEvent = {
+    ...booking,
+    clientName: effectiveClientName,
+    clientPhone: clientPhone.trim(),
+    eventDate: effectiveEventDate,
+    startTime: effectiveStartTime,
+    endTime: effectiveEndTime,
+    location: effectiveLocation,
+  };
 
   // Kiểm tra nhanh 1 nhân sự trong dropdown có đang kẹt show khác không
   const getStaffBusyNote = (staffUserId: string): string => {
     const conflicts = checkAssignedStaffConflicts(
-      booking.eventDate,
+      effectiveEventDate,
       booking.id,
       [{ userId: staffUserId, name: '', roleLabel: '' }],
       allBookings,
-      booking.startTime,
-      booking.endTime
+      effectiveStartTime,
+      effectiveEndTime
     );
     if (conflicts.length === 0) return '';
     const first = conflicts[0];
@@ -604,26 +575,26 @@ export const BookingDetailModal: React.FC<Props> = ({
       : ` — Có lịch ca ${first.timeRange}`;
   };
 
-  // Quét xung đột thiết bị
+  // Quét xung đột thiết bị theo ngày + khung giờ ĐANG CHỈNH SỬA
   const activeConflicts: DynamicGearConflict[] = checkAssignedGearConflicts(
-    booking.eventDate,
+    effectiveEventDate,
     booking.id,
     selectedGearIds,
     allBookings,
     gears,
-    booking.startTime,
-    booking.endTime
+    effectiveStartTime,
+    effectiveEndTime
   );
 
   const getSingleGearConflict = (gearId: string): DynamicGearConflict | null => {
     const res = checkAssignedGearConflicts(
-      booking.eventDate,
+      effectiveEventDate,
       booking.id,
       [gearId],
       allBookings,
       gears,
-      booking.startTime,
-      booking.endTime
+      effectiveStartTime,
+      effectiveEndTime
     );
     return res.length > 0 ? res[0] : null;
   };
@@ -751,177 +722,22 @@ export const BookingDetailModal: React.FC<Props> = ({
         ? Math.round((packagePrice * Number(member.fee || 0)) / 100)
         : Number(member.fee || 0);
 
-    const transferContent = `Thu lao show ${booking.clientName} ngay ${booking.eventDate}`;
+    const transferContent = `Thu lao show ${effectiveClientName} ngay ${effectiveEventDate}`;
     const textToCopy = `Thù lao: ${calculatedFee.toLocaleString('vi-VN')} đ | Nội dung CK: ${transferContent}`;
     navigator.clipboard.writeText(textToCopy);
     setToastMessage({ type: 'success', text: `Đã sao chép cú pháp chuyển khoản thù lao cho ${member.name}!` });
   };
 
-  // Cổng chọn ảnh (Client Proofing)
-  const clientSelectedItems = (proofingSession.items || []).filter(
-    i => i.is_selected === true || (!i.preview_url && i.is_selected !== false)
-  );
-  const galleryPreviewItems = (proofingSession.items || []).filter(
-    i => Boolean(i.preview_url || i.thumbnail_url)
-  );
-
-  const handleCopyLightroomQuery = () => {
-    const listToCopy = clientSelectedItems.length > 0 ? clientSelectedItems : (proofingSession.items || []);
-    // Cú pháp chuẩn Lightroom Mobile & CC trên PC: Tên gốc không đuôi mở rộng, cách nhau bởi 1 dấu cách
-    const cleanFilenames = listToCopy
-      .map(i => i.filename.replace(/\.[^/.]+$/, '').trim())
-      .filter(Boolean)
-      .join(' ');
-
-    if (!cleanFilenames) {
-      setToastMessage({ type: 'error', text: 'Chưa có ảnh nào trong danh sách chọn!' });
+  const handleCopyDriveLink = () => {
+    const cleanLink = deliveryLink.trim();
+    if (!cleanLink) {
+      setToastMessage({ type: 'error', text: 'Vui lòng dán đường dẫn Google Drive trước khi sao chép.' });
       return;
     }
-    navigator.clipboard.writeText(cleanFilenames);
-    setCopiedLightroomQuery(true);
-    setTimeout(() => setCopiedLightroomQuery(false), 2500);
-    setToastMessage({ type: 'success', text: `Đã copy ${listToCopy.length} mã file (${cleanFilenames}) cho Lightroom!` });
-  };
-
-  const handleDownloadRawBatchScript = () => {
-    const listToExport = clientSelectedItems.length > 0 ? clientSelectedItems : (proofingSession.items || []);
-    if (listToExport.length === 0) {
-      setToastMessage({ type: 'error', text: 'Chưa có ảnh nào được chọn để tạo file lọc RAW!' });
-      return;
-    }
-    const success = downloadRawFilterBatchScript(listToExport, booking?.clientName || 'KhachHang');
-    if (success) {
-      setToastMessage({
-        type: 'success',
-        text: `Đã tải file .bat lọc tự động ${listToExport.length} file RAW Canon R (.CR3) thành công!`,
-      });
-    } else {
-      setToastMessage({ type: 'error', text: 'Không thể tạo file script lọc RAW.' });
-    }
-  };
-
-  const handleToggleRetouched = (filename: string) => {
-    setRetouchedMap(prev => ({
-      ...prev,
-      [filename]: !prev[filename],
-    }));
-  };
-
-  const handleUnlockProofing = () => {
-    setProofingSession(prev => ({
-      ...prev,
-      is_locked: false,
-    }));
-    setToastMessage({ type: 'success', text: 'Đã mở khóa chọn ảnh cho khách hàng.' });
-  };
-
-  const handleSendRetoucherZalo = () => {
-    const listToSend = clientSelectedItems.length > 0 ? clientSelectedItems : (proofingSession.items || []);
-    const filenames = listToSend.map(i => i.filename).join(', ');
-    const retoucherMsg = `Chào bạn, Studio gửi danh sách ${listToSend.length} ảnh cần retouch cho show ${booking.clientName} (ngày ${booking.eventDate}):\n${filenames}\n\nLink drive gốc: ${proofingSession.drive_preview_link || deliveryLink || 'Xem trên hệ thống'}`;
-    navigator.clipboard.writeText(retoucherMsg);
-    setToastMessage({ type: 'success', text: 'Đã copy thông điệp gửi Retoucher qua Zalo!' });
-  };
-
-  const handleUploadPreviewFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files || files.length === 0) return;
-
-    const fileList = Array.from(files);
-    setIsUploadingPreviews(true);
-    setUploadProgress({ current: 0, total: fileList.length });
-
-    try {
-      const compressed = await batchCompressImages(fileList, (current, total) => {
-        setUploadProgress({ current, total });
-      });
-
-      const existingItems = proofingSession.items || [];
-      const newItems: ProofingItem[] = compressed.map(res => {
-        const oldMatch = existingItems.find(ex => ex.filename.toUpperCase() === res.filename.toUpperCase());
-        return {
-          id: oldMatch?.id || 'proof-' + Date.now() + '-' + Math.random().toString(36).substring(2, 7),
-          filename: res.filename,
-          preview_url: res.dataUrl,
-          thumbnail_url: res.dataUrl,
-          is_selected: oldMatch?.is_selected || false,
-          notes: oldMatch?.notes,
-        };
-      });
-
-      const mergedMap = new Map<string, ProofingItem>();
-      existingItems.forEach(item => mergedMap.set(item.filename.toUpperCase(), item));
-      newItems.forEach(item => mergedMap.set(item.filename.toUpperCase(), item));
-      const finalItems = Array.from(mergedMap.values());
-
-      setProofingSession({
-        ...proofingSession,
-        items: finalItems,
-      });
-      setToastMessage({
-        type: 'success',
-        text: `Đã nạp và nén ${compressed.length} ảnh preview vào Gallery thành công.`,
-      });
-    } catch (err: any) {
-      console.error('Lỗi nén ảnh preview:', err);
-      setToastMessage({ type: 'error', text: `Lỗi xử lý ảnh: ${err.message || 'Không thể nén ảnh'}` });
-    } finally {
-      setIsUploadingPreviews(false);
-      setUploadProgress(null);
-      e.target.value = '';
-    }
-  };
-
-  const handleLoadDemoGallery = () => {
-    const existingItems = proofingSession.items || [];
-    const demoItems: ProofingItem[] = DEMO_GALLERY_PHOTOS.map((demo, idx) => {
-      const oldMatch = existingItems.find(ex => ex.filename.toUpperCase() === demo.filename.toUpperCase());
-      return {
-        id: oldMatch?.id || `demo-${idx + 1}`,
-        filename: demo.filename,
-        preview_url: demo.url,
-        thumbnail_url: demo.url,
-        is_selected: oldMatch?.is_selected !== undefined ? oldMatch.is_selected : idx < 3,
-        notes: oldMatch?.notes || (idx === 0 ? 'Bóp eo nhẹ, làm sáng da' : undefined),
-      };
-    });
-
-    const mergedMap = new Map<string, ProofingItem>();
-    existingItems.forEach(item => mergedMap.set(item.filename.toUpperCase(), item));
-    demoItems.forEach(item => mergedMap.set(item.filename.toUpperCase(), item));
-    const finalItems = Array.from(mergedMap.values());
-
-    setProofingSession({
-      ...proofingSession,
-      items: finalItems,
-      selected_filenames: finalItems.filter(i => i.is_selected).map(i => i.filename),
-    });
-    setToastMessage({
-      type: 'success',
-      text: 'Đã nạp 12 ảnh mẫu demo vào Visual Gallery.',
-    });
-  };
-
-  const handleRemoveGalleryItem = (filename: string) => {
-    const remaining = (proofingSession.items || []).filter(
-      i => i.filename.toUpperCase() !== filename.toUpperCase()
-    );
-    setProofingSession(prev => ({
-      ...prev,
-      items: remaining,
-      selected_filenames: (prev.selected_filenames || []).filter(f => f.toUpperCase() !== filename.toUpperCase()),
-    }));
-    setToastMessage({ type: 'success', text: `Đã xóa ảnh ${filename} khỏi kho preview.` });
-  };
-
-  const handleClearAllGallery = () => {
-    if (!window.confirm('Bạn có chắc muốn xóa toàn bộ ảnh preview trong Gallery này?')) return;
-    setProofingSession(prev => ({
-      ...prev,
-      items: [],
-      selected_filenames: [],
-    }));
-    setToastMessage({ type: 'success', text: 'Đã làm trống Visual Gallery.' });
+    navigator.clipboard.writeText(cleanLink);
+    setCopiedDriveLink(true);
+    setTimeout(() => setCopiedDriveLink(false), 2500);
+    setToastMessage({ type: 'success', text: 'Đã sao chép link Google Drive để gửi cho khách hàng!' });
   };
 
   // Tính toán tài chính
@@ -952,12 +768,22 @@ export const BookingDetailModal: React.FC<Props> = ({
   const profitMargin = packagePrice > 0 ? Math.round((projectedNetProfit / packagePrice) * 100) : 0;
   const remainingDebt = Math.max(0, packagePrice - effectivePaid);
 
-  // Lưu phân bổ thiết bị, hạch toán chi phí VÀ phân công nhân sự vào Supabase
+  // Lưu toàn bộ thông tin lịch chụp, thời gian/địa điểm, gói dịch vụ, link Drive, thiết bị, chi phí & nhân sự
   const handleSaveAssignedGears = async () => {
+    if (!clientName.trim()) {
+      setToastMessage({ type: 'error', text: 'Vui lòng nhập Tên khách hàng trước khi lưu.' });
+      return;
+    }
+
+    if (!eventDate) {
+      setToastMessage({ type: 'error', text: 'Vui lòng chọn Ngày chụp (Event Date) trước khi lưu.' });
+      return;
+    }
+
     if (activeConflicts.length > 0 && !isOverrideConfirmed) {
       setToastMessage({
         type: 'error',
-        text: `Lưu bị chặn! Thiết bị vừa chọn bị trùng với lịch khác cùng ngày (${booking.eventDate}). Vui lòng gỡ thiết bị hoặc tích chọn xác nhận ghi đè để tiếp tục.`,
+        text: `Lưu bị chặn! Thiết bị vừa chọn bị trùng với lịch khác cùng ngày (${effectiveEventDate}). Vui lòng gỡ thiết bị hoặc tích chọn xác nhận ghi đè để tiếp tục.`,
       });
       return;
     }
@@ -965,8 +791,10 @@ export const BookingDetailModal: React.FC<Props> = ({
     setIsSaving(true);
     try {
       const canonicalCategory = normalizeCategory(selectedCategory);
+      const cleanDriveLink = deliveryLink.trim();
+      const shouldDeliverStatus = markAsDelivered;
       const nextStatus =
-        markAsDelivered && booking.status !== 'done' && booking.status !== 'hoan_thanh'
+        shouldDeliverStatus && booking.status !== 'done' && booking.status !== 'hoan_thanh'
           ? 'da_tra_file'
           : booking.status;
 
@@ -975,8 +803,38 @@ export const BookingDetailModal: React.FC<Props> = ({
       const finalPhotoId = assignedPhotographerId || leadPhoto?.user_id || null;
       const finalMakeupId = assignedMakeupId || makeupArtist?.user_id || null;
 
+      const normalizedStartTime = effectiveStartTime.length === 5 ? `${effectiveStartTime}:00` : effectiveStartTime;
+      const normalizedEndTime = effectiveEndTime.length === 5 ? `${effectiveEndTime}:00` : effectiveEndTime;
+      const displayStartTime = normalizedStartTime.substring(0, 5);
+      const displayEndTime = normalizedEndTime.substring(0, 5);
+      const cleanedClientName = clientName.trim();
+      const normalizedPhone = normalizePhoneNumber(clientPhone);
+      const cleanedClientPhone = isValidRealPhone(normalizedPhone) ? normalizedPhone : clientPhone.trim();
+      const cleanedLocation = shootLocation.trim() || 'Tại Studio';
+      const cleanedNotes = showNotes.trim() || null;
+
+      const resolvedClientId = await resolveOrCreateClientId({
+        selectedClientId: selectedClientId || booking.client_id || null,
+        studioId: currentStudio?.id || booking.studio_id || null,
+        photographerId: finalPhotoId || user?.id || null,
+        name: cleanedClientName,
+        phone: cleanedClientPhone,
+      });
+
+      const prevDate = (booking.eventDate || '').substring(0, 10);
+      const prevStart = (booking.startTime || '').substring(0, 5);
+      const hasScheduleChanged = eventDate !== prevDate || displayStartTime !== prevStart;
+
       if (isSupabaseConfigured) {
         const updatePayload: any = {
+          client_id: resolvedClientId || null,
+          client_name: cleanedClientName,
+          client_phone: cleanedClientPhone,
+          event_date: eventDate,
+          start_time: normalizedStartTime,
+          end_time: normalizedEndTime,
+          location: cleanedLocation,
+          notes: cleanedNotes,
           package_price: packagePrice,
           deposit_amount: paidAmount,
           paid_amount: paidAmount,
@@ -984,13 +842,12 @@ export const BookingDetailModal: React.FC<Props> = ({
           expenses: combinedTotalCost,
           expense_details: expenseItems,
           crew_assignments: crewMembers,
-          proofing_session: proofingSession,
           photographer_id: finalPhotoId,
           makeup_artist_id: finalMakeupId,
           category: canonicalCategory,
           session_type: canonicalCategory,
           package_type: packageType.trim() || null,
-          drive_delivery_link: deliveryLink.trim() || null,
+          drive_delivery_link: cleanDriveLink || null,
           delivery_notes: deliveryNotes.trim() || null,
           delivery_date: deliveryDate ? new Date(deliveryDate).toISOString() : null,
           status: nextStatus,
@@ -1005,7 +862,6 @@ export const BookingDetailModal: React.FC<Props> = ({
         if (error && (error.message.includes('crew_assignments') || error.message.includes('proofing_session'))) {
           console.warn('Cột mới chưa có trên DB, cập nhật bỏ qua cột này:', error.message);
           delete updatePayload.crew_assignments;
-          delete updatePayload.proofing_session;
           const retry = await supabase.from('bookings').update(updatePayload).eq('id', booking.id);
           error = retry.error;
         }
@@ -1015,6 +871,14 @@ export const BookingDetailModal: React.FC<Props> = ({
           const { error: fallbackErr } = await supabase
             .from('bookings')
             .update({
+              client_id: resolvedClientId || null,
+              client_name: cleanedClientName,
+              client_phone: cleanedClientPhone,
+              event_date: eventDate,
+              start_time: normalizedStartTime,
+              end_time: normalizedEndTime,
+              location: cleanedLocation,
+              notes: cleanedNotes,
               package_price: packagePrice,
               deposit_amount: paidAmount,
               paid_amount: paidAmount,
@@ -1024,7 +888,7 @@ export const BookingDetailModal: React.FC<Props> = ({
               photographer_id: finalPhotoId,
               makeup_artist_id: finalMakeupId,
               session_type: canonicalCategory,
-              drive_delivery_link: deliveryLink.trim() || null,
+              drive_delivery_link: cleanDriveLink || null,
               delivery_notes: deliveryNotes.trim() || null,
               delivery_date: deliveryDate ? new Date(deliveryDate).toISOString() : null,
               status: nextStatus,
@@ -1072,6 +936,14 @@ export const BookingDetailModal: React.FC<Props> = ({
 
       const updated: CalendarEvent = {
         ...booking,
+        client_id: resolvedClientId || booking.client_id,
+        clientName: cleanedClientName,
+        clientPhone: cleanedClientPhone,
+        eventDate: eventDate,
+        startTime: displayStartTime,
+        endTime: displayEndTime,
+        location: cleanedLocation,
+        notes: cleanedNotes || undefined,
         packagePrice: packagePrice,
         depositAmount: paidAmount,
         paidAmount: paidAmount,
@@ -1083,12 +955,11 @@ export const BookingDetailModal: React.FC<Props> = ({
         expenses: combinedTotalCost,
         expenseDetails: expenseItems,
         crew_assignments: crewMembers,
-        proofing_session: proofingSession,
         photographer_id: finalPhotoId || undefined,
         makeup_artist_id: finalMakeupId || undefined,
         photographer: updatedPhotoInfo,
         makeup_artist: updatedMuaInfo,
-        drive_delivery_link: deliveryLink.trim() || undefined,
+        drive_delivery_link: cleanDriveLink || undefined,
         delivery_notes: deliveryNotes.trim() || undefined,
         delivery_date: deliveryDate ? new Date(deliveryDate).toISOString() : undefined,
         status: nextStatus,
@@ -1098,12 +969,34 @@ export const BookingDetailModal: React.FC<Props> = ({
         onBookingUpdated(updated);
       }
 
+      // Gửi thông báo Telegram Bot cho ekip khi ngày chụp hoặc giờ bắt đầu thay đổi
+      if (hasScheduleChanged) {
+        notifyBookingRescheduled(
+          {
+            clientName: cleanedClientName,
+            clientPhone: cleanedClientPhone,
+            oldEventDate: prevDate,
+            newEventDate: eventDate,
+            oldStartTime: prevStart,
+            oldEndTime: (booking.endTime || '').substring(0, 5),
+            newStartTime: displayStartTime,
+            newEndTime: displayEndTime,
+            location: cleanedLocation,
+            quoteToken: booking.quoteToken,
+          },
+          currentStudio?.id || booking.studio_id || null,
+          currentStudio?.name || 'Lensy Studio'
+        ).catch(err => console.warn('Không thể gửi Telegram cập nhật lịch:', err));
+      }
+
       setToastMessage({
         type: 'success',
         text:
           activeConflicts.length > 0
-            ? 'Đã ghi đè thiết bị và lưu thông tin show thành công!'
-            : 'Đã lưu thiết bị, hạch toán, nhân sự & thông tin bàn giao ảnh thành công!',
+            ? 'Đã ghi đè thiết bị và lưu cập nhật lịch chụp thành công!'
+            : hasScheduleChanged
+            ? 'Đã cập nhật lịch chụp, đồng bộ thông báo & lưu toàn bộ thay đổi!'
+            : 'Đã lưu lịch chụp, gói dịch vụ, link Drive, thiết bị & chi phí thành công!',
       });
     } catch (err: any) {
       console.error('Lỗi khi lưu booking:', err);
@@ -1116,82 +1009,84 @@ export const BookingDetailModal: React.FC<Props> = ({
     }
   };
 
-  // remainingDebt is already computed above
-
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 overflow-hidden"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 backdrop-blur-sm overflow-hidden p-2 sm:p-4 font-sans"
       onClick={onClose}
     >
       <div
-        className="relative z-10 w-full max-w-full sm:max-w-3xl bg-[#0a0a0a] border border-white/10 rounded-3xl shadow-2xl flex flex-col max-h-[90vh] overflow-y-auto overflow-x-hidden text-zinc-200"
+        className="relative z-10 w-full max-w-full sm:max-w-3xl bg-white text-slate-900 border border-slate-200 rounded-3xl shadow-2xl flex flex-col max-h-[92vh] overflow-y-auto overflow-x-hidden"
         onClick={e => e.stopPropagation()}
       >
         {/* Modal Header */}
-        <div className="p-5 sm:p-6 border-b border-white/10 bg-[#0a0a0a] backdrop-blur-md flex-shrink-0 flex items-start justify-between gap-3">
+        <div className="p-5 sm:p-6 border-b border-slate-200 bg-white/95 backdrop-blur-md sticky top-0 z-20 flex items-start justify-between gap-3">
           <div className="space-y-1.5 flex-1 min-w-0 pr-2">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded bg-amber-500/10 border border-amber-500/30 text-amber-300">
-                Chi Tiết Lịch Chụp
+              <span className="text-[10px] uppercase font-bold px-2.5 py-0.5 rounded-full bg-orange-50 border border-orange-200 text-orange-700">
+                Chỉnh Sửa Toàn Diện Lịch Chụp
               </span>
               {(() => {
                 const catConfig = getCategoryConfig(selectedCategory);
                 return (
-                  <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border flex items-center gap-1.5 shadow-sm ${catConfig.color}`}>
+                  <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border flex items-center gap-1.5 shadow-xs ${catConfig.color}`}>
                     <span className={`w-1.5 h-1.5 rounded-full ${catConfig.dotColor}`} />
                     <span>{catConfig.label}</span>
                   </span>
                 );
               })()}
               {packageType && (
-                <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700 flex items-center gap-1">
-                  <Tag className="w-2.5 h-2.5 text-slate-400" />
+                <span className="text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200 flex items-center gap-1">
+                  <Tag className="w-2.5 h-2.5 text-slate-500" />
                   <span>{packageType}</span>
                 </span>
               )}
-              <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded-md bg-orange-500/10 text-orange-400 border border-orange-500/30 flex items-center gap-1">
+              <span className="text-[11px] font-sans tabular-nums font-bold px-2.5 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-200 flex items-center gap-1">
                 <span>Mã Show:</span>
                 <span>#{formatShowCode(booking)}</span>
               </span>
             </div>
-            <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight truncate">
-              {booking.clientName}
+
+            <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight truncate">
+              {effectiveClientName}
             </h2>
-            <div className="flex flex-wrap items-center gap-3 text-xs text-slate-400">
-              <span className="flex items-center gap-1.5 text-amber-400 font-medium">
+
+            <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 font-sans tabular-nums">
+              <span className="flex items-center gap-1.5 text-orange-600 font-semibold">
                 <Calendar className="w-3.5 h-3.5" />
-                <span>{booking.eventDate}</span>
+                <span>{effectiveEventDate}</span>
               </span>
-              <span className="flex items-center gap-1.5">
-                <Clock className="w-3.5 h-3.5" />
-                <span>{booking.startTime} - {booking.endTime}</span>
+              <span className="flex items-center gap-1.5 text-slate-700 font-semibold">
+                <Clock className="w-3.5 h-3.5 text-slate-400" />
+                <span>
+                  {effectiveStartTime} - {effectiveEndTime}
+                </span>
               </span>
-              <span className="flex items-center gap-1.5 truncate max-w-[200px]" title={booking.location}>
-                <MapPin className="w-3.5 h-3.5 flex-shrink-0" />
-                <span className="truncate">{booking.location}</span>
+              <span className="flex items-center gap-1.5 truncate max-w-[240px] text-slate-600" title={effectiveLocation}>
+                <MapPin className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
+                <span className="truncate font-medium">{effectiveLocation}</span>
               </span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 pt-1.5">
+            <div className="flex flex-wrap items-center gap-2 pt-1">
               <a
-                href={generateGoogleCalendarUrl(booking)}
+                href={generateGoogleCalendarUrl(previewBooking)}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-300 hover:text-amber-200 text-[11px] font-semibold transition-all shadow-xs"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-orange-50 hover:bg-orange-100 border border-orange-200 text-orange-700 text-[11px] font-semibold transition-all"
                 title="Mở Google Calendar và tự động điền lịch chụp"
               >
-                <Calendar className="w-3 h-3 text-amber-400" />
+                <Calendar className="w-3 h-3 text-orange-600" />
                 <span>Google Calendar</span>
                 <ExternalLink className="w-2.5 h-2.5 opacity-70" />
               </a>
 
               <button
                 type="button"
-                onClick={() => downloadIcsFile(booking)}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white text-[11px] font-semibold transition-all shadow-xs cursor-pointer"
+                onClick={() => downloadIcsFile(previewBooking)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 text-[11px] font-semibold transition-all cursor-pointer"
                 title="Tải file .ics để đồng bộ Apple Calendar, Outlook"
               >
-                <Download className="w-3 h-3 text-slate-400" />
+                <Download className="w-3 h-3 text-slate-500" />
                 <span>Xuất file .ics</span>
               </button>
             </div>
@@ -1200,7 +1095,7 @@ export const BookingDetailModal: React.FC<Props> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white transition-colors flex-shrink-0"
+            className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-900 border border-slate-200 transition-colors flex-shrink-0 cursor-pointer"
             title="Đóng bảng chi tiết"
           >
             <X className="w-5 h-5" />
@@ -1208,59 +1103,71 @@ export const BookingDetailModal: React.FC<Props> = ({
         </div>
 
         {/* Modal Body */}
-        <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-6">
+        <div className="flex-1 p-5 sm:p-6 space-y-5">
           {toastMessage && (
             <div
-              className={`p-3.5 rounded-2xl text-xs font-semibold flex items-center gap-3 animate-fadeIn ${
+              className={`p-3.5 rounded-2xl text-xs font-semibold flex items-center gap-3 border animate-fadeIn ${
                 toastMessage.type === 'success'
-                  ? 'bg-emerald-950/90 border border-emerald-500/40 text-emerald-200'
-                  : 'bg-rose-950/90 border border-rose-500/40 text-rose-200'
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                  : 'bg-rose-50 border-rose-200 text-rose-800'
               }`}
             >
               {toastMessage.type === 'success' ? (
-                <CheckCircle2 className="w-5 h-5 text-emerald-400 flex-shrink-0" />
+                <CheckCircle2 className="w-5 h-5 text-emerald-600 flex-shrink-0" />
               ) : (
-                <AlertTriangle className="w-5 h-5 text-rose-400 flex-shrink-0" />
+                <AlertTriangle className="w-5 h-5 text-rose-600 flex-shrink-0" />
               )}
               <span>{toastMessage.text}</span>
             </div>
           )}
 
           {/* Financial Metrics Summary */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-3.5 rounded-2xl bg-zinc-950/70 border border-white/10 text-xs">
-            <div className="p-3 rounded-xl bg-zinc-900/50 border border-orange-500/20 flex flex-col justify-between">
-              <div className="flex items-center justify-between gap-1.5">
-                <span className="text-zinc-400 block text-[10px] uppercase font-medium tracking-wider">Tổng Gói (HĐ)</span>
-
-              </div>
-              <span className="font-mono font-bold text-white text-xs sm:text-sm mt-1">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-3.5 rounded-2xl bg-slate-50/80 border border-slate-200/80 text-xs">
+            <div className="p-3 rounded-xl bg-white border border-orange-200/80 shadow-xs flex flex-col justify-between">
+              <span className="text-slate-500 block text-[10px] uppercase font-bold tracking-wider">
+                Tổng Gói (HĐ)
+              </span>
+              <span className="font-sans tabular-nums font-bold text-slate-900 text-xs sm:text-sm mt-1">
                 {packagePrice.toLocaleString('vi-VN')} đ
               </span>
             </div>
-            <div className="p-3 rounded-xl bg-zinc-900/50 border border-white/10 flex flex-col justify-between">
-              <span className="text-zinc-400 block text-[10px] uppercase font-medium tracking-wider">Khách Đã Trả</span>
-              <span className="font-mono font-bold text-emerald-500 text-xs sm:text-sm mt-1">
+
+            <div className="p-3 rounded-xl bg-white border border-slate-200 shadow-xs flex flex-col justify-between">
+              <span className="text-slate-500 block text-[10px] uppercase font-bold tracking-wider">
+                Khách Đã Trả
+              </span>
+              <span className="font-sans tabular-nums font-bold text-emerald-600 text-xs sm:text-sm mt-1">
                 {effectivePaid.toLocaleString('vi-VN')} đ
               </span>
             </div>
-            <div className="p-3 rounded-xl bg-zinc-900/50 border border-white/10 flex flex-col justify-between">
-              <span className="text-zinc-400 block text-[10px] uppercase font-medium tracking-wider">Tổng Chi Phí & Thù Lao</span>
+
+            <div className="p-3 rounded-xl bg-white border border-slate-200 shadow-xs flex flex-col justify-between">
+              <span className="text-slate-500 block text-[10px] uppercase font-bold tracking-wider">
+                Chi Phí & Thù Lao
+              </span>
               <div>
-                <span className="font-mono font-bold text-orange-500 text-xs sm:text-sm mt-1 block">
+                <span className="font-sans tabular-nums font-bold text-orange-600 text-xs sm:text-sm mt-1 block">
                   {combinedTotalCost.toLocaleString('vi-VN')} đ
                 </span>
-                <span className="text-[9px] text-zinc-500 block">
+                <span className="text-[10px] font-sans tabular-nums font-semibold text-slate-500 block">
                   Thù lao: {totalCrewCost.toLocaleString('vi-VN')} đ
                 </span>
               </div>
             </div>
-            <div className="p-3 rounded-xl bg-zinc-900/50 border border-white/10 flex flex-col justify-between">
-              <span className="text-zinc-400 block text-[10px] uppercase font-medium tracking-wider">Lợi Nhuận Ròng Dự Kiến</span>
+
+            <div className="p-3 rounded-xl bg-white border border-slate-200 shadow-xs flex flex-col justify-between">
+              <span className="text-slate-500 block text-[10px] uppercase font-bold tracking-wider">
+                Lợi Nhuận Dự Kiến
+              </span>
               <div>
-                <span className={`font-mono font-bold text-xs sm:text-sm mt-1 block ${projectedNetProfit >= 0 ? 'text-emerald-500' : 'text-orange-500'}`}>
+                <span
+                  className={`font-sans tabular-nums font-bold text-xs sm:text-sm mt-1 block ${
+                    projectedNetProfit >= 0 ? 'text-emerald-600' : 'text-rose-600'
+                  }`}
+                >
                   {projectedNetProfit.toLocaleString('vi-VN')} đ
                 </span>
-                <span className="text-[9px] text-zinc-500 block">
+                <span className="text-[10px] font-sans tabular-nums font-semibold text-slate-500 block">
                   Biên LN: {profitMargin}%
                 </span>
               </div>
@@ -1268,10 +1175,10 @@ export const BookingDetailModal: React.FC<Props> = ({
           </div>
 
           {crewMembers.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 px-3.5 rounded-xl bg-slate-900/60 border border-slate-800 text-xs">
-              <div className="flex items-center gap-2">
-                <Users className="w-3.5 h-3.5 text-amber-400" />
-                <span className="text-[11px] font-semibold text-slate-300">
+            <div className="flex flex-wrap items-center justify-between gap-2 p-3 px-3.5 rounded-2xl bg-slate-50/80 border border-slate-200/80 text-xs">
+              <div className="flex items-center gap-2 flex-wrap">
+                <Users className="w-4 h-4 text-orange-500" />
+                <span className="text-[11px] font-bold text-slate-700 font-sans tabular-nums">
                   Ê-kíp show ({crewMembers.length} người):
                 </span>
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -1284,7 +1191,7 @@ export const BookingDetailModal: React.FC<Props> = ({
                       >
                         <span className={`w-1.5 h-1.5 rounded-full ${conf.dotColor}`} />
                         <span>{m.name}</span>
-                        {m.is_paid && <span className="text-[9px] text-emerald-400">✓</span>}
+                        {m.is_paid && <span className="text-[9px] text-emerald-600 font-bold">✓</span>}
                       </span>
                     );
                   })}
@@ -1293,26 +1200,174 @@ export const BookingDetailModal: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={() => setActiveTab('crew')}
-                className="text-[10px] text-amber-400 hover:text-amber-300 font-bold transition-colors cursor-pointer"
+                className="text-[11px] text-orange-600 hover:text-orange-700 font-bold transition-colors cursor-pointer"
               >
                 Quản lý thù lao →
               </button>
             </div>
           )}
 
-          {/* LOẠI HÌNH CHỤP & GÓI DỊCH VỤ */}
-          <div className="p-4 sm:p-5 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-3.5">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
+          {/* ==================================================================== */}
+          {/* 1. THỜI GIAN, ĐỊA ĐIỂM & THÔNG TIN KHÁCH HÀNG (RESCHEDULE BOOKING)   */}
+          {/* ==================================================================== */}
+          <div className="p-4 sm:p-5 rounded-2xl bg-slate-50/80 border border-slate-200/80 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2.5">
               <div className="flex items-center gap-2">
-                <Tag className="w-4 h-4 text-amber-400" />
-                <h4 className="text-xs font-bold uppercase tracking-wider text-white">
+                <Calendar className="w-4 h-4 text-orange-500" />
+                <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
+                  Thời Gian & Địa Điểm Chụp
+                </h4>
+              </div>
+              {isRescheduled ? (
+                <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-orange-50 text-orange-700 border border-orange-200 flex items-center gap-1">
+                  <Sparkles className="w-3 h-3 text-orange-500" />
+                  <span>Đã chỉnh lịch — sẽ báo Telegram ekip khi lưu</span>
+                </span>
+              ) : (
+                <span className="text-[11px] text-slate-500 font-medium">
+                  Chỉnh sửa trực tiếp ngày giờ & thông tin liên hệ
+                </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
+                  <User className="w-3.5 h-3.5 text-orange-500" />
+                  <span>Tên Khách Hàng / Cặp Đôi *</span>
+                </label>
+                <ClientAutocompleteInput
+                  mode="name"
+                  required
+                  value={clientName}
+                  onValueChange={val => {
+                    setClientName(val);
+                    if (selectedClientId) setSelectedClientId(null);
+                  }}
+                  onSelectClient={(c: ClientSuggestionItem) => {
+                    setClientName(c.name);
+                    setClientPhone(c.phone);
+                    setSelectedClientId(c.id);
+                  }}
+                  selectedClientId={selectedClientId}
+                  onClearSelectedClient={() => setSelectedClientId(null)}
+                  studioId={currentStudio?.id || booking.studio_id || null}
+                  photographerId={user?.id || booking.photographer_id || null}
+                  placeholder="VD: Anh Nam & Chị Linh"
+                  inputClassName={INPUT_LIGHT_CLASS}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
+                  <Phone className="w-3.5 h-3.5 text-orange-500" />
+                  <span>Số Điện Thoại (Zalo)</span>
+                </label>
+                <ClientAutocompleteInput
+                  mode="phone"
+                  value={clientPhone}
+                  onValueChange={val => {
+                    setClientPhone(val);
+                    if (selectedClientId) setSelectedClientId(null);
+                  }}
+                  onSelectClient={(c: ClientSuggestionItem) => {
+                    setClientName(c.name);
+                    setClientPhone(c.phone);
+                    setSelectedClientId(c.id);
+                  }}
+                  selectedClientId={selectedClientId}
+                  onClearSelectedClient={() => setSelectedClientId(null)}
+                  studioId={currentStudio?.id || booking.studio_id || null}
+                  photographerId={user?.id || booking.photographer_id || null}
+                  placeholder="VD: 09xx xxx xxx"
+                  inputClassName={`${INPUT_LIGHT_CLASS} tabular-nums font-semibold`}
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5">
+              <div className="sm:col-span-5 space-y-1.5">
+                <label className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
+                  <Calendar className="w-3.5 h-3.5 text-orange-500" />
+                  <span>Ngày Chụp (Event Date) *</span>
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={eventDate}
+                  onChange={e => setEventDate(e.target.value)}
+                  className={`${INPUT_LIGHT_CLASS} tabular-nums font-semibold [color-scheme:light] cursor-pointer`}
+                />
+              </div>
+
+              <div className="sm:col-span-7 space-y-1.5">
+                <label className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
+                  <Clock className="w-3.5 h-3.5 text-orange-500" />
+                  <span>Khung Giờ Thực Hiện (Bắt Đầu - Kết Thúc)</span>
+                </label>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <input
+                    type="time"
+                    value={startTime}
+                    onChange={e => setStartTime(e.target.value)}
+                    className={`${INPUT_LIGHT_CLASS} text-center tabular-nums font-semibold [color-scheme:light] cursor-pointer`}
+                  />
+                  <input
+                    type="time"
+                    value={endTime}
+                    onChange={e => setEndTime(e.target.value)}
+                    className={`${INPUT_LIGHT_CLASS} text-center tabular-nums font-semibold [color-scheme:light] cursor-pointer`}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
+                  <MapPin className="w-3.5 h-3.5 text-orange-500" />
+                  <span>Địa Điểm Chụp</span>
+                </label>
+                <input
+                  type="text"
+                  value={shootLocation}
+                  onChange={e => setShootLocation(e.target.value)}
+                  placeholder="VD: Tại Studio hoặc phim trường / địa điểm ngoại cảnh"
+                  className={INPUT_LIGHT_CLASS}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
+                  <FileText className="w-3.5 h-3.5 text-slate-500" />
+                  <span>Ghi Chú Lịch Chụp</span>
+                </label>
+                <input
+                  type="text"
+                  value={showNotes}
+                  onChange={e => setShowNotes(e.target.value)}
+                  placeholder="Yêu cầu concept, lưu ý đặc biệt..."
+                  className={INPUT_LIGHT_CLASS}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* ==================================================================== */}
+          {/* 2. LOẠI HÌNH CHỤP & GÓI DỊCH VỤ                                      */}
+          {/* ==================================================================== */}
+          <div className="p-4 sm:p-5 rounded-2xl bg-slate-50/80 border border-slate-200/80 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2.5">
+              <div className="flex items-center gap-2">
+                <Tag className="w-4 h-4 text-orange-500" />
+                <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
                   Loại Hình Chụp & Gói Dịch Vụ
                 </h4>
               </div>
               {(() => {
                 const currentCat = getCategoryConfig(selectedCategory);
                 return (
-                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md border flex items-center gap-1 ${currentCat.color}`}>
+                  <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border flex items-center gap-1 ${currentCat.color}`}>
                     <span className={`w-1.5 h-1.5 rounded-full ${currentCat.dotColor}`} />
                     <span>{currentCat.label}</span>
                   </span>
@@ -1322,16 +1377,16 @@ export const BookingDetailModal: React.FC<Props> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1.5">
-                <label className="text-[11px] font-bold text-amber-400 block">
+                <label className="text-[11px] font-bold text-slate-700 block">
                   Loại Hình Chụp *
                 </label>
                 <select
                   value={selectedCategory}
                   onChange={e => setSelectedCategory(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs font-semibold text-white outline-none focus:border-orange-500 cursor-pointer"
+                  className={`${INPUT_LIGHT_CLASS} font-semibold cursor-pointer`}
                 >
                   {STANDARD_CATEGORIES.map(cat => (
-                    <option key={cat.id} value={cat.id} className="bg-zinc-950 text-white">
+                    <option key={cat.id} value={cat.id}>
                       {cat.label}
                     </option>
                   ))}
@@ -1339,7 +1394,7 @@ export const BookingDetailModal: React.FC<Props> = ({
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-[11px] font-bold text-orange-400 block">
+                <label className="text-[11px] font-bold text-slate-700 block">
                   Tên Gói Chụp Cụ Thể
                 </label>
                 <select
@@ -1355,18 +1410,18 @@ export const BookingDetailModal: React.FC<Props> = ({
                       }
                     }
                   }}
-                  className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs font-semibold text-white outline-none focus:border-orange-500 cursor-pointer"
+                  className={`${INPUT_LIGHT_CLASS} font-semibold font-sans tabular-nums cursor-pointer`}
                 >
-                  <option value="" disabled className="bg-zinc-950 text-zinc-500">
+                  <option value="" disabled>
                     -- Chọn gói dịch vụ Studio --
                   </option>
                   {studioPackages.map(pkg => (
-                    <option key={pkg.id} value={pkg.name} className="bg-zinc-950 text-white">
+                    <option key={pkg.id} value={pkg.name}>
                       {pkg.name} ({pkg.price.toLocaleString('vi-VN')} đ)
                     </option>
                   ))}
                   {packageType && !studioPackages.some(p => p.name === packageType) && (
-                    <option value={packageType} className="bg-zinc-950 text-white">
+                    <option value={packageType}>
                       {packageType} (Hiện tại)
                     </option>
                   )}
@@ -1375,38 +1430,36 @@ export const BookingDetailModal: React.FC<Props> = ({
             </div>
 
             {/* Direct Package Price & Financial Adjustment */}
-            <div className="mt-3 pt-3 border-t border-zinc-800/80 grid grid-cols-1 sm:grid-cols-3 gap-3">
-              {/* Field 1: Giá Gói Hợp Đồng */}
+            <div className="pt-3 border-t border-slate-200/80 grid grid-cols-1 sm:grid-cols-3 gap-3.5">
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <label className="text-[11px] font-bold text-orange-400 block">
+                  <label className="text-[11px] font-bold text-slate-700 block">
                     Giá Gói Chụp (HĐ) *
                   </label>
-                  <span className="text-[10px] text-zinc-500 font-mono">VNĐ</span>
+                  <span className="text-[10px] text-slate-500 font-sans tabular-nums font-semibold">VNĐ</span>
                 </div>
                 <div className="relative">
                   <input
                     type="text"
                     value={formatCurrencyVND(packagePrice)}
                     onChange={e => setPackagePrice(parseCurrencyVND(e.target.value))}
-                    className="w-full px-3 py-2 pl-7 rounded-xl bg-zinc-950 border border-zinc-800 text-xs font-mono font-bold text-white outline-none focus:border-orange-500 transition-colors"
+                    className={`${INPUT_LIGHT_CLASS} pl-8 font-sans tabular-nums font-bold text-orange-600`}
                     placeholder="0"
                   />
-                  <DollarSign className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <DollarSign className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                 </div>
               </div>
 
-              {/* Field 2: Khách Đã Cọc / Thanh Toán */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <label className="text-[11px] font-bold text-emerald-400 block">
+                  <label className="text-[11px] font-bold text-slate-700 block">
                     Khách Đã Cọc / Trả
                   </label>
                   <div className="flex items-center gap-1">
                     <button
                       type="button"
                       onClick={() => setPaidAmount(Math.round(packagePrice * 0.3))}
-                      className="text-[9px] px-1.5 py-0.5 rounded bg-orange-500/10 hover:bg-orange-500/20 text-orange-400 font-bold border border-orange-500/20 transition-colors"
+                      className="text-[10px] px-1.5 py-0.5 rounded bg-orange-50 hover:bg-orange-100 text-orange-700 font-sans tabular-nums font-semibold border border-orange-200 transition-colors cursor-pointer"
                       title="Chốt nhanh cọc 30%"
                     >
                       30%
@@ -1414,7 +1467,7 @@ export const BookingDetailModal: React.FC<Props> = ({
                     <button
                       type="button"
                       onClick={() => setPaidAmount(packagePrice)}
-                      className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 font-bold border border-emerald-500/20 transition-colors"
+                      className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-sans tabular-nums font-semibold border border-emerald-200 transition-colors cursor-pointer"
                       title="Đã thanh toán đủ 100%"
                     >
                       100%
@@ -1426,45 +1479,187 @@ export const BookingDetailModal: React.FC<Props> = ({
                     type="text"
                     value={formatCurrencyVND(paidAmount)}
                     onChange={e => setPaidAmount(parseCurrencyVND(e.target.value))}
-                    className="w-full px-3 py-2 pl-7 rounded-xl bg-zinc-950 border border-zinc-800 text-xs font-mono font-bold text-emerald-400 outline-none focus:border-emerald-500 transition-colors"
+                    className={`${INPUT_LIGHT_CLASS} pl-8 font-sans tabular-nums font-bold text-emerald-700`}
                     placeholder="0"
                   />
-                  <Wallet className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <Wallet className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                 </div>
               </div>
 
-              {/* Field 3: Còn Lại Phải Thu */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <label className="text-[11px] font-bold text-zinc-400 block">
+                  <label className="text-[11px] font-bold text-slate-700 block">
                     Còn Lại Phải Thu
                   </label>
-                  <span className={'text-[10px] font-mono font-bold ' + (Math.max(0, packagePrice - paidAmount) > 0 ? 'text-amber-400' : 'text-emerald-400')}>
-                    {Math.max(0, packagePrice - paidAmount) > 0 ? 'Chưa tất toán' : 'Đã tất toán'}
+                  <span
+                    className={`text-[10px] font-sans tabular-nums font-bold ${
+                      remainingDebt > 0 ? 'text-amber-600' : 'text-emerald-600'
+                    }`}
+                  >
+                    {remainingDebt > 0 ? 'Chưa tất toán' : 'Đã tất toán'}
                   </span>
                 </div>
-                <div className="w-full px-3 py-2 rounded-xl bg-zinc-950/60 border border-zinc-800/80 flex items-center justify-between">
-                  <span className="text-[11px] text-zinc-500 font-medium">Nợ còn:</span>
-                  <span className="text-xs font-mono font-bold text-amber-400">
-                    {formatCurrencyVND(Math.max(0, packagePrice - paidAmount))} đ
+                <div className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 flex items-center justify-between">
+                  <span className="text-[11px] text-slate-500 font-medium">Nợ còn:</span>
+                  <span
+                    className={`text-xs font-sans tabular-nums font-bold ${
+                      remainingDebt > 0 ? 'text-amber-600' : 'text-emerald-600'
+                    }`}
+                  >
+                    {formatCurrencyVND(remainingDebt)} đ
                   </span>
                 </div>
               </div>
             </div>
           </div>
 
-          {/* Tab Switcher */}
-          <div className="flex items-center gap-2 border-b border-zinc-800 pb-2 overflow-x-auto">
+          {/* ==================================================================== */}
+          {/* 3. BÀN GIAO FILE (GOOGLE DRIVE)                                      */}
+          {/* ==================================================================== */}
+          <div className="p-4 sm:p-5 rounded-2xl bg-slate-50/80 border border-slate-200/80 space-y-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2.5">
+              <div className="flex items-center gap-2">
+                <FolderOpen className="w-4 h-4 text-purple-600" />
+                <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
+                  Bàn Giao File (Google Drive)
+                </h4>
+              </div>
+              {deliveryLink.trim() ? (
+                <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1">
+                  <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                  <span>Đã gắn link bàn giao</span>
+                </span>
+              ) : (
+                <span className="text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
+                  Chưa có link Drive
+                </span>
+              )}
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <div className="relative flex-1">
+                <LinkIcon className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="url"
+                  value={deliveryLink}
+                  onChange={e => {
+                    const nextVal = e.target.value;
+                    const wasEmpty = !deliveryLink.trim();
+                    setDeliveryLink(nextVal);
+                    // Khi dán/nhập link Google Drive mới, tự động gợi ý bật trạng thái Đã bàn giao
+                    if (nextVal.trim() && wasEmpty && booking.status !== 'done' && booking.status !== 'hoan_thanh') {
+                      setMarkAsDelivered(true);
+                    } else if (!nextVal.trim()) {
+                      setMarkAsDelivered(false);
+                    }
+                  }}
+                  placeholder="https://drive.google.com/drive/folders/..."
+                  className={`${INPUT_LIGHT_CLASS} pl-9`}
+                />
+              </div>
+
+              <div className="flex items-center gap-2 flex-shrink-0">
+                <button
+                  type="button"
+                  onClick={handleCopyDriveLink}
+                  className="px-3.5 py-2.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-slate-800 text-xs font-bold inline-flex items-center gap-1.5 transition-all cursor-pointer shadow-xs"
+                  title="Sao chép link Google Drive gửi qua Zalo cho khách"
+                >
+                  {copiedDriveLink ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-emerald-600" />
+                      <span className="text-emerald-700">Đã Chép!</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5 text-slate-500" />
+                      <span>Copy Link</span>
+                    </>
+                  )}
+                </button>
+
+                {deliveryLink.trim() && (
+                  <>
+                    <a
+                      href={deliveryLink.trim()}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="p-2.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-slate-600 hover:text-orange-600 transition-colors"
+                      title="Mở link trong tab mới"
+                    >
+                      <ExternalLink className="w-4 h-4" />
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const msg = generatePhotoDeliveryMessage({
+                          clientName: effectiveClientName,
+                          sessionType: selectedCategory || booking.sessionType,
+                          portalUrl: deliveryLink.trim(),
+                          deliveryNotes,
+                          remainingAmount: remainingDebt,
+                          studioName: currentStudio?.name || 'Lensy Studio',
+                        });
+                        openZaloChat(clientPhone || booking.clientPhone, msg);
+                      }}
+                      className="px-3.5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
+                      title="Mở Zalo và soạn sẵn tin nhắn kèm link bàn giao"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span>Gửi Zalo</span>
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-0.5">
+              <label className="flex items-center gap-2 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={markAsDelivered}
+                  onChange={e => setMarkAsDelivered(e.target.checked)}
+                  className="w-4 h-4 rounded border-slate-300 text-orange-600 focus:ring-orange-500 cursor-pointer"
+                />
+                <span className="text-xs text-slate-700 font-semibold">
+                  Cập nhật trạng thái show thành <strong className="text-emerald-700">Đã bàn giao (Đã trả file)</strong> khi lưu
+                </span>
+              </label>
+
+              {deliveryLink.trim() && !markAsDelivered && booking.status !== 'done' && booking.status !== 'hoan_thanh' && (
+                <button
+                  type="button"
+                  onClick={() => setMarkAsDelivered(true)}
+                  className="self-start sm:self-auto text-[11px] font-bold text-orange-600 hover:text-orange-700 underline cursor-pointer"
+                >
+                  Gợi ý: Đánh dấu đã bàn giao
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* ==================================================================== */}
+          {/* TAB SWITCHER (3 TABS GỌN GÀNG)                                       */}
+          {/* ==================================================================== */}
+          <div className="flex items-center gap-2 border-b border-slate-200 pb-2 overflow-x-auto">
             <button
               type="button"
               onClick={() => setActiveTab('crew')}
-              className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
-                activeTab === 'crew' ? 'border-b-2 border-orange-500 text-orange-500 bg-orange-500/10' : 'border-b-2 border-transparent text-zinc-400 hover:text-zinc-200 hover:border-zinc-800'
+              className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
+                activeTab === 'crew'
+                  ? 'border-b-2 border-orange-500 text-orange-600 bg-orange-50'
+                  : 'border-b-2 border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-50'
               }`}
             >
               <Users className="w-3.5 h-3.5" />
               <span>Phân Công Ê-Kíp & Thù Lao</span>
-              <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${activeTab === 'crew' ? 'bg-orange-500/20 text-orange-400 border border-orange-500/30' : 'bg-zinc-800/80 text-zinc-400'}`}>
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[10px] font-sans tabular-nums font-semibold ${
+                  activeTab === 'crew'
+                    ? 'bg-orange-100 text-orange-700 border border-orange-200'
+                    : 'bg-slate-100 text-slate-600'
+                }`}
+              >
                 {crewMembers.length}
               </span>
             </button>
@@ -1472,13 +1667,21 @@ export const BookingDetailModal: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => setActiveTab('expenses')}
-              className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
-                activeTab === 'expenses' ? 'border-b-2 border-orange-500 text-orange-500 bg-orange-500/10' : 'border-b-2 border-transparent text-zinc-400 hover:text-zinc-200 hover:border-zinc-800'
+              className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
+                activeTab === 'expenses'
+                  ? 'border-b-2 border-orange-500 text-orange-600 bg-orange-50'
+                  : 'border-b-2 border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-50'
               }`}
             >
               <Receipt className="w-3.5 h-3.5" />
               <span>Hạch Toán Chi Phí</span>
-              <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${activeTab === 'expenses' ? 'bg-orange-500/20 text-orange-400 border border-orange-500/30' : 'bg-zinc-800/80 text-zinc-400'}`}>
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[10px] font-sans tabular-nums font-semibold ${
+                  activeTab === 'expenses'
+                    ? 'bg-orange-100 text-orange-700 border border-orange-200'
+                    : 'bg-slate-100 text-slate-600'
+                }`}
+              >
                 {expenseItems.length}
               </span>
             </button>
@@ -1486,33 +1689,23 @@ export const BookingDetailModal: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => setActiveTab('gears')}
-              className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
-                activeTab === 'gears' ? 'border-b-2 border-orange-500 text-orange-500 bg-orange-500/10' : 'border-b-2 border-transparent text-zinc-400 hover:text-zinc-200 hover:border-zinc-800'
+              className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
+                activeTab === 'gears'
+                  ? 'border-b-2 border-orange-500 text-orange-600 bg-orange-50'
+                  : 'border-b-2 border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-50'
               }`}
             >
               <Camera className="w-3.5 h-3.5" />
               <span>Phân Bổ Thiết Bị</span>
-              <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${activeTab === 'gears' ? 'bg-orange-500/20 text-orange-400 border border-orange-500/30' : 'bg-zinc-800/80 text-zinc-400'}`}>
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[10px] font-sans tabular-nums font-semibold ${
+                  activeTab === 'gears'
+                    ? 'bg-orange-100 text-orange-700 border border-orange-200'
+                    : 'bg-slate-100 text-slate-600'
+                }`}
+              >
                 {selectedGearIds.length}
               </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('delivery')}
-              className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
-                activeTab === 'delivery' ? 'border-b-2 border-orange-500 text-orange-500 bg-orange-500/10' : 'border-b-2 border-transparent text-zinc-400 hover:text-zinc-200 hover:border-zinc-800'
-              }`}
-            >
-              <FolderOpen className="w-3.5 h-3.5" />
-              <span>Chọn Ảnh & Bàn Giao</span>
-              {proofingSession.is_locked ? (
-                <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 font-bold" title="Khách đã chốt chọn ảnh">
-                  ✓ {proofingSession.items?.length || 0}
-                </span>
-              ) : deliveryLink ? (
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" title="Đã có link bàn giao" />
-              ) : null}
             </button>
           </div>
 
@@ -1521,23 +1714,22 @@ export const BookingDetailModal: React.FC<Props> = ({
           {/* ==================================================================== */}
           {activeTab === 'crew' && (
             <div className="space-y-4 animate-fadeIn">
-              {/* Cảnh báo trùng lịch Nhân sự */}
               {activeStaffConflicts.length > 0 && (
-                <div className="p-4 rounded-2xl bg-amber-950/80 border border-amber-500/60 space-y-2 animate-fadeIn">
-                  <div className="flex items-center gap-2 text-amber-300 font-bold text-xs uppercase tracking-wider">
-                    <AlertTriangle className="w-4 h-4 text-amber-400 flex-shrink-0" />
-                    <span>Cảnh báo lịch trình Nhân sự trong ngày {booking.eventDate}:</span>
+                <div className="p-4 rounded-2xl bg-amber-50 border border-amber-300 space-y-2 animate-fadeIn">
+                  <div className="flex items-center gap-2 text-amber-800 font-bold text-xs uppercase tracking-wider font-sans tabular-nums">
+                    <AlertTriangle className="w-4 h-4 text-amber-600 flex-shrink-0" />
+                    <span>Cảnh báo lịch trình Nhân sự trong ngày {effectiveEventDate}:</span>
                   </div>
                   <div className="space-y-1.5">
                     {activeStaffConflicts.map((sc, i) => (
-                      <div key={i} className="text-xs text-amber-100 bg-slate-950/70 p-2.5 rounded-xl border border-amber-500/30">
-                        <strong className="text-amber-300">{sc.staffName}</strong> ({sc.roleLabel}){' '}
+                      <div key={i} className="text-xs text-slate-700 bg-white p-2.5 rounded-xl border border-amber-200 font-sans tabular-nums">
+                        <strong className="text-slate-900">{sc.staffName}</strong> ({sc.roleLabel}){' '}
                         {sc.severity === 'hard' ? (
-                          <span className="text-rose-400 font-bold">đang bị trùng khung giờ</span>
+                          <span className="text-rose-600 font-bold">đang bị trùng khung giờ</span>
                         ) : (
-                          <span className="text-amber-300">có ca chụp khác trong ngày</span>
+                          <span className="text-amber-700 font-semibold">có ca chụp khác trong ngày</span>
                         )}{' '}
-                        với khách <strong className="text-white">"{sc.conflictingClientName}"</strong> ({sc.timeRange}).
+                        với khách <strong className="text-slate-900">"{sc.conflictingClientName}"</strong> ({sc.timeRange}).
                       </div>
                     ))}
                   </div>
@@ -1545,52 +1737,52 @@ export const BookingDetailModal: React.FC<Props> = ({
               )}
 
               {/* Quick Metrics Bar */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-2xl bg-zinc-950/70 border border-white/10 shadow-xs">
-                <div className="p-3 rounded-xl bg-zinc-900/50 border border-white/10 text-center">
-                  <span className="text-[10px] text-zinc-400 font-medium block uppercase tracking-wider">Tổng Thù Lao Ê-Kíp</span>
-                  <strong className="text-sm sm:text-base font-bold text-amber-400 font-mono mt-0.5 block">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-2xl bg-slate-50/80 border border-slate-200/80">
+                <div className="p-3 rounded-xl bg-white border border-slate-200 text-center">
+                  <span className="text-[10px] text-slate-500 font-bold block uppercase tracking-wider">Tổng Thù Lao Ê-Kíp</span>
+                  <strong className="text-sm sm:text-base font-bold text-orange-600 font-sans tabular-nums mt-0.5 block">
                     {totalCrewCost.toLocaleString('vi-VN')} đ
                   </strong>
-                  <span className="text-[9px] text-zinc-500 block">({crewMembers.length} nhân sự)</span>
+                  <span className="text-[10px] text-slate-500 font-sans tabular-nums block">({crewMembers.length} nhân sự)</span>
                 </div>
-                <div className="p-3 rounded-xl bg-zinc-900/50 border border-white/10 text-center">
-                  <span className="text-[10px] text-zinc-400 font-medium block uppercase tracking-wider">Đã Thanh Toán</span>
-                  <strong className="text-sm sm:text-base font-bold text-emerald-400 font-mono mt-0.5 block">
+                <div className="p-3 rounded-xl bg-white border border-slate-200 text-center">
+                  <span className="text-[10px] text-slate-500 font-bold block uppercase tracking-wider">Đã Thanh Toán</span>
+                  <strong className="text-sm sm:text-base font-bold text-emerald-600 font-sans tabular-nums mt-0.5 block">
                     {paidCrewCost.toLocaleString('vi-VN')} đ
                   </strong>
-                  <span className="text-[9px] text-emerald-500/70 block">({crewMembers.filter(m => m.is_paid).length} đã chi)</span>
+                  <span className="text-[10px] text-emerald-700 font-sans tabular-nums block">({crewMembers.filter(m => m.is_paid).length} đã chi)</span>
                 </div>
-                <div className="p-3 rounded-xl bg-zinc-900/50 border border-rose-500/20 text-center">
-                  <span className="text-[10px] text-zinc-400 font-medium block uppercase tracking-wider">Cần Chi / Còn Nợ</span>
-                  <strong className="text-sm sm:text-base font-bold text-rose-400 font-mono mt-0.5 block">
+                <div className="p-3 rounded-xl bg-white border border-rose-200 text-center">
+                  <span className="text-[10px] text-slate-500 font-bold block uppercase tracking-wider">Cần Chi / Còn Nợ</span>
+                  <strong className="text-sm sm:text-base font-bold text-rose-600 font-sans tabular-nums mt-0.5 block">
                     {unpaidCrewCost.toLocaleString('vi-VN')} đ
                   </strong>
-                  <span className="text-[9px] text-rose-500/70 block">({crewMembers.filter(m => !m.is_paid).length} cần chuyển khoản)</span>
+                  <span className="text-[10px] text-rose-600 font-sans tabular-nums block">({crewMembers.filter(m => !m.is_paid).length} cần chuyển khoản)</span>
                 </div>
               </div>
 
               {/* Phân Công Nhân Sự Cho Show */}
-              <div className="p-4 sm:p-5 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-3.5">
-                <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
+              <div className="p-4 sm:p-5 rounded-2xl bg-slate-50/80 border border-slate-200/80 space-y-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2.5">
                   <div className="flex items-center gap-2">
-                    <UserCheck className="w-4 h-4 text-[#df8653]" />
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-white">
+                    <UserCheck className="w-4 h-4 text-orange-500" />
+                    <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
                       Phân Công Nhân Sự Cho Show
                     </h4>
                   </div>
-                  <span className="text-[10px] text-slate-400">Chỉ định Thợ Chụp chính và Thợ Makeup (MUA)</span>
+                  <span className="text-[11px] text-slate-500">Chỉ định Thợ Chụp chính và Thợ Makeup (MUA)</span>
                 </div>
 
                 {booking.makeup_artist && (
-                  <div className="p-3 rounded-xl bg-pink-500/10 border border-pink-500/30 flex items-center justify-between text-xs text-pink-300">
-                    <div className="flex items-center gap-2">
-                      <Users className="w-4 h-4 text-pink-400" />
+                  <div className="p-3 rounded-xl bg-fuchsia-50 border border-fuchsia-200 flex items-center justify-between text-xs text-fuchsia-900">
+                    <div className="flex items-center gap-2 font-sans tabular-nums">
+                      <Users className="w-4 h-4 text-fuchsia-600" />
                       <span>
                         <strong>Thợ Makeup (MUA):</strong> {booking.makeup_artist?.full_name || 'Chưa cập nhật'}
                         {booking.makeup_artist?.phone && ` • SĐT: ${booking.makeup_artist.phone}`}
                       </span>
                     </div>
-                    <span className="text-[10px] bg-pink-500/20 text-pink-200 px-2 py-0.5 rounded-full font-bold">
+                    <span className="text-[10px] bg-white text-fuchsia-700 border border-fuchsia-200 px-2.5 py-0.5 rounded-full font-bold">
                       Đã chỉ định
                     </span>
                   </div>
@@ -1598,21 +1790,21 @@ export const BookingDetailModal: React.FC<Props> = ({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div className="space-y-1.5">
-                    <label className="text-[11px] font-semibold text-slate-300 block">
+                    <label className="text-[11px] font-bold text-slate-700 block">
                       Chọn Thợ Chụp:
                     </label>
                     <select
                       value={assignedPhotographerId}
                       onChange={e => handleSelectPhotographerDropdown(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-orange-500 cursor-pointer font-medium"
+                      className={`${INPUT_LIGHT_CLASS} font-medium cursor-pointer`}
                     >
-                      <option value="" className="bg-zinc-950 text-white">-- Chọn Thợ Chụp từ danh sách --</option>
+                      <option value="">-- Chọn Thợ Chụp từ danh sách --</option>
                       {studioMembers
                         .filter(m => m.role === 'admin' || m.role === 'photographer')
                         .map(m => {
                           const staffUid = m.user_id || m.id;
                           return (
-                            <option key={staffUid} value={staffUid} className="bg-zinc-950 text-white">
+                            <option key={staffUid} value={staffUid}>
                               {m.user?.full_name || 'Thợ chụp'} ({m.role}){getStaffBusyNote(staffUid)}
                             </option>
                           );
@@ -1621,21 +1813,21 @@ export const BookingDetailModal: React.FC<Props> = ({
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="text-[11px] font-semibold text-slate-300 block">
+                    <label className="text-[11px] font-bold text-slate-700 block">
                       Chọn Thợ Makeup:
                     </label>
                     <select
                       value={assignedMakeupId}
                       onChange={e => handleSelectMakeupDropdown(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-orange-500 cursor-pointer font-medium"
+                      className={`${INPUT_LIGHT_CLASS} font-medium cursor-pointer`}
                     >
-                      <option value="" className="bg-zinc-950 text-white">-- Chọn Thợ Makeup từ danh sách --</option>
+                      <option value="">-- Chọn Thợ Makeup từ danh sách --</option>
                       {studioMembers
                         .filter(m => m.role === 'makeup_artist')
                         .map(m => {
                           const staffUid = m.user_id || m.id;
                           return (
-                            <option key={staffUid} value={staffUid} className="bg-zinc-950 text-white">
+                            <option key={staffUid} value={staffUid}>
                               {m.user?.full_name || 'Thợ Makeup'}{getStaffBusyNote(staffUid)}
                             </option>
                           );
@@ -1646,35 +1838,35 @@ export const BookingDetailModal: React.FC<Props> = ({
               </div>
 
               {/* Form Thêm Nhân Sự Vào Ê-Kíp */}
-              <div className="p-4 sm:p-5 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
+              <div className="p-4 sm:p-5 rounded-2xl bg-slate-50/80 border border-slate-200/80 space-y-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2.5">
                   <div className="flex items-center gap-2">
-                    <Plus className="w-4 h-4 text-amber-400" />
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-white">
+                    <Plus className="w-4 h-4 text-orange-500" />
+                    <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
                       Thêm Nhân Sự Vào Ê-Kíp Show
                     </h4>
                   </div>
-                  <span className="text-[10px] text-slate-400">Chọn thành viên Studio hoặc nhập CTV tự do</span>
+                  <span className="text-[11px] text-slate-500">Chọn thành viên Studio hoặc nhập CTV tự do</span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-                  <div className="sm:col-span-3 space-y-1">
-                    <label className="text-[11px] font-semibold text-slate-300">Vai trò / Nhiệm vụ *</label>
+                  <div className="sm:col-span-3 space-y-1.5">
+                    <label className="text-[11px] font-bold text-slate-700">Vai trò / Nhiệm vụ *</label>
                     <select
                       value={newCrewRole}
                       onChange={e => setNewCrewRole(e.target.value as CrewRole)}
-                      className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-orange-500 cursor-pointer font-medium"
+                      className={`${INPUT_LIGHT_CLASS} font-medium cursor-pointer`}
                     >
                       {Object.entries(CREW_ROLE_CONFIG).map(([roleKey, conf]) => (
-                        <option key={roleKey} value={roleKey} className="bg-zinc-950 text-white">
+                        <option key={roleKey} value={roleKey}>
                           {conf.label}
                         </option>
                       ))}
                     </select>
                   </div>
 
-                  <div className="sm:col-span-4 space-y-1">
-                    <label className="text-[11px] font-semibold text-slate-300">Nhân sự (Studio hoặc CTV) *</label>
+                  <div className="sm:col-span-4 space-y-1.5">
+                    <label className="text-[11px] font-bold text-slate-700">Nhân sự (Studio hoặc CTV) *</label>
                     <div className="space-y-1.5">
                       {studioMembers.length > 0 && (
                         <select
@@ -1690,11 +1882,11 @@ export const BookingDetailModal: React.FC<Props> = ({
                               }
                             }
                           }}
-                          className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-orange-500 cursor-pointer font-medium"
+                          className={`${INPUT_LIGHT_CLASS} font-medium cursor-pointer`}
                         >
-                          <option value="" className="bg-zinc-950 text-white">-- Chọn thành viên Studio --</option>
+                          <option value="">-- Chọn thành viên Studio --</option>
                           {studioMembers.map(m => (
-                            <option key={m.user_id || m.id} value={m.user_id || m.id} className="bg-zinc-950 text-white">
+                            <option key={m.user_id || m.id} value={m.user_id || m.id}>
                               {m.user?.full_name || 'Thành viên'} ({m.role})
                             </option>
                           ))}
@@ -1705,15 +1897,15 @@ export const BookingDetailModal: React.FC<Props> = ({
                         value={newCrewName}
                         onChange={e => setNewCrewName(e.target.value)}
                         placeholder="Hoặc nhập tên Freelancer / CTV..."
-                        className="w-full px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-400"
+                        className={INPUT_LIGHT_CLASS}
                       />
                     </div>
                   </div>
 
-                  <div className="sm:col-span-3 space-y-1">
+                  <div className="sm:col-span-3 space-y-1.5">
                     <div className="flex items-center justify-between">
-                      <label className="text-[11px] font-semibold text-slate-300">Thù lao / Chi phí</label>
-                      <span className="text-[10px] text-orange-400 font-mono">
+                      <label className="text-[11px] font-bold text-slate-700">Thù lao / Chi phí</label>
+                      <span className="text-[10px] text-orange-600 font-sans tabular-nums font-semibold">
                         {(() => {
                           const num = parseFloat(String(newCrewFee).replace(/[^0-9.]/g, '')) || 0;
                           const isPercent = newCrewFeeType === 'percent' || String(newCrewFee).includes('%');
@@ -1726,10 +1918,10 @@ export const BookingDetailModal: React.FC<Props> = ({
                       <select
                         value={newCrewFeeType}
                         onChange={e => setNewCrewFeeType(e.target.value as 'fixed' | 'percent')}
-                        className="w-20 px-2 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-orange-500 cursor-pointer font-medium"
+                        className="w-20 px-2 py-2.5 rounded-xl bg-white border border-slate-300 text-xs text-slate-900 focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 cursor-pointer font-semibold"
                       >
-                        <option value="fixed" className="bg-zinc-950 text-white">VNĐ</option>
-                        <option value="percent" className="bg-zinc-950 text-white">% Gói</option>
+                        <option value="fixed">VNĐ</option>
+                        <option value="percent">% Gói</option>
                       </select>
                       <input
                         type="text"
@@ -1750,37 +1942,25 @@ export const BookingDetailModal: React.FC<Props> = ({
                             setNewCrewFee(parseCurrencyVND(val).toString());
                           }
                         }}
-                        placeholder="VD: 500.000 hoặc 30%"
-                        className="flex-1 px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-orange-500 font-mono"
+                        placeholder="500.000 / 30%"
+                        className={`${INPUT_LIGHT_CLASS} flex-1 font-sans tabular-nums font-semibold`}
                       />
                     </div>
-                    {/* Quick percentage / amount pills */}
                     <div className="flex items-center gap-1 pt-0.5">
-                      <button
-                        type="button"
-                        onClick={() => { setNewCrewFeeType('percent'); setNewCrewFee('10'); }}
-                        className="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-[9px] font-mono transition-colors"
-                      >
-                        10%
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => { setNewCrewFeeType('percent'); setNewCrewFee('20'); }}
-                        className="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-[9px] font-mono transition-colors"
-                      >
-                        20%
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => { setNewCrewFeeType('percent'); setNewCrewFee('30'); }}
-                        className="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-[9px] font-mono transition-colors"
-                      >
-                        30%
-                      </button>
+                      {(['10', '20', '30'] as const).map(pct => (
+                        <button
+                          key={pct}
+                          type="button"
+                          onClick={() => { setNewCrewFeeType('percent'); setNewCrewFee(pct); }}
+                          className="px-2 py-0.5 rounded bg-white hover:bg-orange-50 text-slate-700 hover:text-orange-700 border border-slate-200 text-[10px] font-sans tabular-nums font-semibold transition-colors cursor-pointer"
+                        >
+                          {pct}%
+                        </button>
+                      ))}
                       <button
                         type="button"
                         onClick={() => { setNewCrewFeeType('fixed'); setNewCrewFee('500000'); }}
-                        className="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-[9px] font-mono transition-colors"
+                        className="px-2 py-0.5 rounded bg-white hover:bg-orange-50 text-slate-700 hover:text-orange-700 border border-slate-200 text-[10px] font-sans tabular-nums font-semibold transition-colors cursor-pointer"
                       >
                         500k
                       </button>
@@ -1792,7 +1972,7 @@ export const BookingDetailModal: React.FC<Props> = ({
                       type="button"
                       onClick={handleAddCrewMember}
                       disabled={!newCrewName.trim()}
-                      className="w-full min-h-[44px] py-2.5 px-3 rounded-xl bg-orange-600 hover:bg-orange-500 disabled:opacity-40 disabled:hover:bg-orange-600 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-md shadow-orange-600/20 transition-all cursor-pointer"
+                      className="w-full min-h-[42px] py-2.5 px-3 rounded-xl bg-orange-500 hover:bg-orange-600 disabled:opacity-40 disabled:hover:bg-orange-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm transition-all cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       <span>Thêm</span>
@@ -1803,19 +1983,19 @@ export const BookingDetailModal: React.FC<Props> = ({
 
               {/* Danh Sách Nhân Sự Đã Phân Công */}
               <div className="space-y-2">
-                <div className="flex items-center justify-between text-xs text-slate-400 px-1">
-                  <span className="font-semibold text-slate-300">
+                <div className="flex items-center justify-between text-xs text-slate-600 px-1 font-sans tabular-nums">
+                  <span className="font-bold text-slate-800">
                     Danh sách nhân sự show ({crewMembers.length})
                   </span>
-                  <span className="font-mono text-amber-400">
+                  <span className="font-semibold text-orange-600">
                     Tổng thù lao: <strong>{totalCrewCost.toLocaleString('vi-VN')} đ</strong>
                   </span>
                 </div>
 
                 {crewMembers.length === 0 ? (
-                  <div className="text-center py-8 rounded-2xl bg-slate-950/40 border border-slate-800 border-dashed space-y-2">
-                    <Users className="w-8 h-8 text-slate-600 mx-auto" />
-                    <p className="text-xs text-slate-400 font-medium">Chưa có nhân sự nào được phân công cho show này</p>
+                  <div className="text-center py-8 rounded-2xl bg-slate-50/80 border border-slate-200 border-dashed space-y-2">
+                    <Users className="w-8 h-8 text-slate-400 mx-auto" />
+                    <p className="text-xs text-slate-500 font-medium">Chưa có nhân sự nào được phân công cho show này</p>
                   </div>
                 ) : (
                   <div className="space-y-2">
@@ -1829,7 +2009,7 @@ export const BookingDetailModal: React.FC<Props> = ({
                       return (
                         <div
                           key={member.id || idx}
-                          className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl bg-slate-950/70 border border-slate-800 hover:border-slate-700 transition-all"
+                          className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl bg-slate-50/80 border border-slate-200/80 hover:border-slate-300 transition-all"
                         >
                           <div className="flex items-center gap-3">
                             <span className={`px-2.5 py-1 rounded-xl text-[11px] font-bold border flex items-center gap-1.5 ${roleConfig.badgeClass}`}>
@@ -1839,17 +2019,17 @@ export const BookingDetailModal: React.FC<Props> = ({
 
                             <div>
                               <div className="flex items-center gap-2">
-                                <span className="text-xs font-bold text-white">{member.name}</span>
+                                <span className="text-xs font-bold text-slate-900">{member.name}</span>
                                 {member.phone && (
-                                  <span className="text-[11px] text-slate-400 font-mono flex items-center gap-1">
-                                    <Phone className="w-2.5 h-2.5 text-slate-500" />
+                                  <span className="text-[11px] text-slate-500 font-sans tabular-nums font-semibold flex items-center gap-1">
+                                    <Phone className="w-2.5 h-2.5 text-slate-400" />
                                     {member.phone}
                                   </span>
                                 )}
                               </div>
-                              <div className="text-[10px] text-slate-400 flex items-center gap-2 mt-0.5">
+                              <div className="text-[11px] text-slate-500 flex items-center gap-2 mt-0.5">
                                 <span>Mức thù lao:</span>
-                                <span className="font-mono font-semibold text-amber-300">
+                                <span className="font-sans tabular-nums font-semibold text-orange-600">
                                   {member.fee_type === 'percent'
                                     ? `${member.fee}% gói chụp (= ${calculatedFee.toLocaleString('vi-VN')} đ)`
                                     : `${Number(member.fee || 0).toLocaleString('vi-VN')} đ`}
@@ -1862,29 +2042,29 @@ export const BookingDetailModal: React.FC<Props> = ({
                             <button
                               type="button"
                               onClick={() => handleToggleCrewPaid(member.id)}
-                              className={`px-2.5 py-1 rounded-xl text-[10px] font-bold border transition-all cursor-pointer flex items-center gap-1 ${
+                              className={`px-2.5 py-1 rounded-xl text-[11px] font-bold border transition-all cursor-pointer flex items-center gap-1 ${
                                 member.is_paid
-                                  ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40 shadow-sm shadow-emerald-500/10'
-                                  : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-white hover:border-slate-700'
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200 shadow-xs'
+                                  : 'bg-white text-slate-600 border-slate-200 hover:text-slate-900 hover:border-slate-300'
                               }`}
                             >
-                              <CheckCircle2 className={`w-3 h-3 ${member.is_paid ? 'text-emerald-400' : 'text-slate-500'}`} />
+                              <CheckCircle2 className={`w-3.5 h-3.5 ${member.is_paid ? 'text-emerald-600' : 'text-slate-400'}`} />
                               <span>{member.is_paid ? 'Đã thanh toán' : 'Chưa trả'}</span>
                             </button>
 
                             <button
                               type="button"
                               onClick={() => handleCopyVietQrTransfer(member)}
-                              className="p-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-800 transition-colors cursor-pointer"
+                              className="p-1.5 rounded-xl bg-white hover:bg-sky-50 text-slate-600 hover:text-sky-600 border border-slate-200 transition-colors cursor-pointer"
                               title="Sao chép cú pháp chuyển khoản nhanh"
                             >
-                              <QrCode className="w-3.5 h-3.5 text-sky-400" />
+                              <QrCode className="w-3.5 h-3.5 text-sky-600" />
                             </button>
 
                             <button
                               type="button"
                               onClick={() => handleRemoveCrewMember(member.id)}
-                              className="p-1.5 rounded-xl bg-slate-900 hover:bg-rose-500/20 text-slate-500 hover:text-rose-400 border border-slate-800 transition-colors cursor-pointer"
+                              className="p-1.5 rounded-xl bg-white hover:bg-rose-50 text-slate-400 hover:text-rose-600 border border-slate-200 transition-colors cursor-pointer"
                               title="Gỡ nhân sự"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -1905,13 +2085,13 @@ export const BookingDetailModal: React.FC<Props> = ({
           {activeTab === 'gears' && (
             <div className="space-y-4 animate-fadeIn">
               {activeConflicts.length > 0 && (
-                <div className="p-4 sm:p-5 rounded-2xl bg-rose-950/90 border-2 border-rose-500 shadow-2xl space-y-3.5 animate-scaleUp ring-2 ring-rose-500/20">
-                  <div className="flex items-center justify-between gap-2 border-b border-rose-900/80 pb-2">
-                    <div className="flex items-center gap-2 text-rose-300 font-black text-xs sm:text-sm uppercase tracking-wider">
-                      <ShieldAlert className="w-5 h-5 text-rose-400 flex-shrink-0 animate-bounce" />
-                      <span>CẢNH BÁO: XUNG ĐỘT THIẾT BỊ CÙNG NGÀY ({booking.eventDate})!</span>
+                <div className="p-4 sm:p-5 rounded-2xl bg-rose-50 border-2 border-rose-300 shadow-sm space-y-3.5 animate-scaleUp">
+                  <div className="flex items-center justify-between gap-2 border-b border-rose-200 pb-2">
+                    <div className="flex items-center gap-2 text-rose-800 font-black text-xs sm:text-sm uppercase tracking-wider font-sans tabular-nums">
+                      <ShieldAlert className="w-5 h-5 text-rose-600 flex-shrink-0" />
+                      <span>CẢNH BÁO: XUNG ĐỘT THIẾT BỊ CÙNG NGÀY ({effectiveEventDate})!</span>
                     </div>
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-900 text-rose-200 border border-rose-500/50">
+                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-sans tabular-nums font-bold bg-rose-100 text-rose-700 border border-rose-300">
                       {activeConflicts.length} trùng lặp
                     </span>
                   </div>
@@ -1920,15 +2100,15 @@ export const BookingDetailModal: React.FC<Props> = ({
                     {activeConflicts.map((c, idx) => (
                       <div
                         key={idx}
-                        className="p-3 rounded-xl bg-slate-950/85 border border-rose-500/50 text-xs text-rose-200 flex items-start gap-2.5 shadow-md"
+                        className="p-3 rounded-xl bg-white border border-rose-200 text-xs text-slate-700 flex items-start gap-2.5 shadow-xs font-sans tabular-nums"
                       >
-                        <AlertTriangle className="w-4 h-4 text-rose-400 flex-shrink-0 mt-0.5" />
+                        <AlertTriangle className="w-4 h-4 text-rose-600 flex-shrink-0 mt-0.5" />
                         <div className="flex-1 leading-relaxed">
-                          <span className="font-extrabold text-white">Cảnh báo: </span>
-                          <strong className="text-amber-300 underline font-bold">{c.gearName}</strong> đã được xếp lịch cho một khách khác (
-                          <strong className="text-white">"{c.conflictingClientName}"</strong> - {c.conflictingSessionType} lúc {c.timeRange}) vào ngày này.
+                          <span className="font-bold text-rose-700">Cảnh báo: </span>
+                          <strong className="text-slate-900 underline font-bold">{c.gearName}</strong> đã được xếp lịch cho một khách khác (
+                          <strong className="text-slate-900">"{c.conflictingClientName}"</strong> - {c.conflictingSessionType} lúc {c.timeRange}) vào ngày này.
                           {c.severity === 'soft' && (
-                            <span className="block text-[11px] text-amber-300 mt-0.5">
+                            <span className="block text-[11px] text-amber-700 mt-0.5 font-medium">
                               Khác khung giờ chụp (cách nhau {c.gapMinutes} phút) — Lưu ý sạc pin & chuẩn bị thẻ nhớ dự phòng nếu dùng chung.
                             </span>
                           )}
@@ -1940,8 +2120,8 @@ export const BookingDetailModal: React.FC<Props> = ({
                   <div
                     className={`p-3 rounded-xl border transition-all ${
                       isOverrideConfirmed
-                        ? 'bg-amber-950/50 border-amber-500/60 text-amber-200 shadow-inner'
-                        : 'bg-rose-950/80 border-rose-500/70 text-rose-200'
+                        ? 'bg-amber-50 border-amber-300 text-amber-900'
+                        : 'bg-white border-rose-300 text-rose-900'
                     } flex items-start gap-3`}
                   >
                     <input
@@ -1949,7 +2129,7 @@ export const BookingDetailModal: React.FC<Props> = ({
                       id="override-conflict-checkbox"
                       checked={isOverrideConfirmed}
                       onChange={e => setIsOverrideConfirmed(e.target.checked)}
-                      className="w-4 h-4 mt-0.5 rounded border-rose-500 bg-slate-900 text-amber-500 focus:ring-amber-400 cursor-pointer"
+                      className="w-4 h-4 mt-0.5 rounded border-rose-400 text-orange-600 focus:ring-orange-500 cursor-pointer"
                     />
                     <label
                       htmlFor="override-conflict-checkbox"
@@ -1959,8 +2139,8 @@ export const BookingDetailModal: React.FC<Props> = ({
                         <strong>Xác nhận ghi đè:</strong> Tôi đồng ý sử dụng thiết bị này dù có xung đột lịch trình (Studio đã có phương án máy dự phòng hoặc thuê ngoài).
                       </span>
                       {!isOverrideConfirmed && (
-                        <span className="block text-[11px] text-rose-400 font-bold mt-0.5">
-                          * Bắt buộc tích chọn để mở khóa nút "Lưu Thiết Bị".
+                        <span className="block text-[11px] text-rose-600 font-bold mt-0.5">
+                          * Bắt buộc tích chọn để mở khóa nút Lưu.
                         </span>
                       )}
                     </label>
@@ -1970,21 +2150,21 @@ export const BookingDetailModal: React.FC<Props> = ({
 
               {/* Section: Phân Bổ Thiết Bị */}
               <div className="space-y-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200">
                   <div className="flex items-center gap-2">
-                    <Camera className="w-4 h-4 text-amber-400" />
-                    <h3 className="text-sm font-bold text-white">
+                    <Camera className="w-4 h-4 text-orange-500" />
+                    <h3 className="text-sm font-bold text-slate-900">
                       Phân Bổ Thiết Bị Cho Show
                     </h3>
                   </div>
-                  <span className="text-xs font-mono text-slate-400">
-                    Đã phân bổ: <strong className="text-amber-400">{selectedGearIds.length}</strong> thiết bị
+                  <span className="text-xs font-sans tabular-nums font-semibold text-slate-600">
+                    Đã phân bổ: <strong className="text-orange-600">{selectedGearIds.length}</strong> thiết bị
                   </span>
                 </div>
 
                 {selectedGearIds.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-1.5 p-2.5 rounded-2xl bg-slate-950/60 border border-slate-800">
-                    <span className="text-[10px] font-bold text-slate-400 uppercase mr-1">Đang chọn:</span>
+                  <div className="flex flex-wrap items-center gap-1.5 p-2.5 rounded-2xl bg-slate-50/80 border border-slate-200/80">
+                    <span className="text-[10px] font-bold text-slate-500 uppercase mr-1">Đang chọn:</span>
                     {selectedGearIds.map(id => {
                       const g = gears.find(item => item.id === id);
                       const isClashed = activeConflicts.some(c => c.gearId === id);
@@ -1993,16 +2173,16 @@ export const BookingDetailModal: React.FC<Props> = ({
                           key={id}
                           className={`px-2.5 py-1 rounded-xl text-xs font-semibold border flex items-center gap-1.5 transition-all ${
                             isClashed
-                              ? 'bg-rose-950/80 text-rose-200 border-rose-500/70 shadow-sm'
-                              : 'bg-amber-500/10 text-amber-300 border-amber-500/30'
+                              ? 'bg-rose-50 text-rose-700 border-rose-300'
+                              : 'bg-orange-50 text-orange-700 border-orange-200'
                           }`}
                         >
-                          {isClashed && <AlertTriangle className="w-3 h-3 text-rose-400" />}
+                          {isClashed && <AlertTriangle className="w-3 h-3 text-rose-600" />}
                           <span>{g?.name || id}</span>
                           <button
                             type="button"
                             onClick={() => handleToggleGear(id)}
-                            className="hover:text-white p-0.5 rounded-md hover:bg-slate-800 transition-colors"
+                            className="hover:text-slate-900 p-0.5 rounded-md hover:bg-white/80 transition-colors cursor-pointer"
                             title="Gỡ thiết bị"
                           >
                             <X className="w-3 h-3" />
@@ -2013,15 +2193,15 @@ export const BookingDetailModal: React.FC<Props> = ({
                   </div>
                 )}
 
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 p-2 rounded-xl bg-slate-950/50 border border-slate-800/80 text-xs">
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50/80 border border-slate-200/80 text-xs">
                   <div className="relative flex-1">
-                    <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-2.5" />
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
                       value={gearSearch}
                       onChange={e => setGearSearch(e.target.value)}
                       placeholder="Tìm máy, lens, đèn..."
-                      className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 focus:border-amber-400 text-xs text-white placeholder-slate-600 outline-none"
+                      className="w-full pl-8 pr-3 py-2 rounded-lg bg-white border border-slate-300 focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 text-xs text-slate-900 placeholder-slate-400 outline-none"
                     />
                   </div>
 
@@ -2037,10 +2217,10 @@ export const BookingDetailModal: React.FC<Props> = ({
                         key={c.id}
                         type="button"
                         onClick={() => setGearCategory(c.id)}
-                        className={`px-2 py-1 rounded-lg font-bold whitespace-nowrap transition-all ${
+                        className={`px-2.5 py-1.5 rounded-lg font-bold whitespace-nowrap transition-all cursor-pointer ${
                           gearCategory === c.id
-                            ? 'bg-amber-500 text-slate-950'
-                            : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
+                            ? 'bg-orange-500 text-white shadow-xs'
+                            : 'bg-white text-slate-600 hover:text-slate-900 border border-slate-200'
                         }`}
                       >
                         {c.label}
@@ -2051,13 +2231,13 @@ export const BookingDetailModal: React.FC<Props> = ({
 
                 {isLoadingGears ? (
                   <div className="py-8 flex flex-col items-center justify-center space-y-2">
-                    <Loader2 className="w-6 h-6 text-amber-400 animate-spin" />
-                    <span className="text-xs text-slate-400">Đang tải kho thiết bị...</span>
+                    <Loader2 className="w-6 h-6 text-orange-500 animate-spin" />
+                    <span className="text-xs text-slate-500">Đang tải kho thiết bị...</span>
                   </div>
                 ) : gears.length === 0 ? (
-                  <div className="p-6 text-center rounded-2xl bg-slate-950/60 border border-dashed border-slate-800 space-y-2">
-                    <Info className="w-6 h-6 text-slate-500 mx-auto" />
-                    <p className="text-xs text-slate-400">
+                  <div className="p-6 text-center rounded-2xl bg-slate-50/80 border border-dashed border-slate-300 space-y-2">
+                    <Info className="w-6 h-6 text-slate-400 mx-auto" />
+                    <p className="text-xs text-slate-500">
                       Kho thiết bị đang trống. Vui lòng thêm thiết bị trong mục Thiết Bị.
                     </p>
                   </div>
@@ -2078,14 +2258,14 @@ export const BookingDetailModal: React.FC<Props> = ({
                             key={gear.id}
                             type="button"
                             onClick={() => handleToggleGear(gear.id)}
-                            className={`p-3 rounded-2xl border text-left transition-all flex items-start gap-3 ${
+                            className={`p-3 rounded-2xl border text-left transition-all flex items-start gap-3 cursor-pointer ${
                               isSelected
                                 ? conflict
-                                  ? 'bg-rose-950/50 border-rose-500 shadow-md ring-1 ring-rose-500/40'
-                                  : 'bg-amber-500/10 border-amber-500/70 shadow-md'
+                                  ? 'bg-rose-50 border-rose-400 shadow-xs ring-1 ring-rose-300'
+                                  : 'bg-orange-50 border-orange-400 shadow-xs'
                                 : conflict
-                                ? 'bg-slate-950/50 border-rose-900/80 hover:border-rose-500/50 opacity-80'
-                                : 'bg-slate-950/60 border-slate-800 hover:border-slate-700'
+                                ? 'bg-slate-50 border-rose-200 hover:border-rose-400'
+                                : 'bg-white border-slate-200 hover:border-slate-300'
                             }`}
                           >
                             <div
@@ -2093,8 +2273,8 @@ export const BookingDetailModal: React.FC<Props> = ({
                                 isSelected
                                   ? conflict
                                     ? 'bg-rose-600 text-white'
-                                    : 'bg-amber-500 text-slate-950 font-bold'
-                                  : 'border border-slate-700 bg-slate-900'
+                                    : 'bg-orange-500 text-white'
+                                  : 'border border-slate-300 bg-white'
                               }`}
                             >
                               {isSelected && <CheckCircle2 className="w-3.5 h-3.5" />}
@@ -2102,17 +2282,17 @@ export const BookingDetailModal: React.FC<Props> = ({
 
                             <div className="flex-1 min-w-0 space-y-1">
                               <div className="flex items-center justify-between gap-1">
-                                <span className="text-xs font-bold text-white truncate">
+                                <span className="text-xs font-bold text-slate-900 truncate">
                                   {gear.name}
                                 </span>
-                                <span className="text-[9px] uppercase px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-400 font-mono">
+                                <span className="text-[10px] uppercase px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-600 font-semibold">
                                   {gear.type}
                                 </span>
                               </div>
 
                               {conflict && (
-                                <div className="text-[10px] text-rose-400 font-semibold flex items-center gap-1">
-                                  <AlertTriangle className="w-3 h-3 text-rose-400 flex-shrink-0" />
+                                <div className="text-[10px] text-rose-600 font-semibold flex items-center gap-1 font-sans tabular-nums">
+                                  <AlertTriangle className="w-3 h-3 text-rose-500 flex-shrink-0" />
                                   <span className="truncate">
                                     Đã xếp lịch cho "{conflict.conflictingClientName}" ({conflict.timeRange})
                                   </span>
@@ -2133,59 +2313,63 @@ export const BookingDetailModal: React.FC<Props> = ({
           {/* ==================================================================== */}
           {activeTab === 'expenses' && (
             <div className="space-y-4 animate-fadeIn">
-              <div className="p-4 rounded-2xl bg-gradient-to-r from-slate-950 via-slate-900 to-slate-950 border border-slate-800 shadow-xl space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 pb-2.5">
+              <div className="p-4 rounded-2xl bg-slate-50/80 border border-slate-200/80 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2.5">
                   <div className="flex items-center gap-2">
-                    <div className="p-1.5 rounded-lg bg-emerald-500/20 text-emerald-400">
+                    <div className="p-1.5 rounded-lg bg-emerald-100 text-emerald-700">
                       <Calculator className="w-4 h-4" />
                     </div>
                     <div>
-                      <h4 className="text-xs font-bold text-white uppercase tracking-wider">
+                      <h4 className="text-xs font-extrabold text-slate-900 uppercase tracking-wider">
                         Hạch Toán Hiệu Quả Show (Job Costing)
                       </h4>
-                      <p className="text-[11px] text-slate-400">
+                      <p className="text-[11px] text-slate-500">
                         Lợi nhuận ròng = [Số tiền khách trả] - [Tổng chi phí]
                       </p>
                     </div>
                   </div>
-                  <div className="flex items-center gap-1.5 px-3 py-1 rounded-xl bg-slate-900/80 border border-slate-800 font-mono text-xs">
-                    <span className="text-slate-400">Tỷ suất lợi nhuận:</span>
-                    <strong className={netProfit >= 0 ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'}>
+                  <div className="flex items-center gap-1.5 px-3 py-1 rounded-xl bg-white border border-slate-200 font-sans tabular-nums font-semibold text-xs">
+                    <span className="text-slate-500">Tỷ suất lợi nhuận:</span>
+                    <strong className={netProfit >= 0 ? 'text-emerald-600 font-bold' : 'text-rose-600 font-bold'}>
                       {effectivePaid > 0 ? ((netProfit / effectivePaid) * 100).toFixed(1) : 0}%
                     </strong>
                   </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
-                  <div className="p-2.5 rounded-xl bg-slate-950/70 border border-blue-500/20 text-center">
-                    <span className="text-[10px] text-slate-400 font-medium block">Số tiền khách trả</span>
-                    <strong className="text-sm font-bold text-blue-400 font-mono">
+                  <div className="p-3 rounded-xl bg-white border border-slate-200 text-center">
+                    <span className="text-[10px] text-slate-500 font-bold block uppercase">Số tiền khách trả</span>
+                    <strong className="text-sm font-bold text-blue-600 font-sans tabular-nums">
                       {effectivePaid.toLocaleString('vi-VN')} đ
                     </strong>
                   </div>
-                  <div className="p-2.5 rounded-xl bg-slate-950/70 border border-rose-500/20 text-center relative">
-                    <div className="hidden sm:block absolute -left-2.5 top-1/2 -translate-y-1/2 text-slate-500 font-bold text-base">
+                  <div className="p-3 rounded-xl bg-white border border-slate-200 text-center relative">
+                    <div className="hidden sm:block absolute -left-2.5 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-base">
                       -
                     </div>
-                    <span className="text-[10px] text-slate-400 font-medium block">
-                      Tổng chi phí & Thù lao ({expenseItems.length} khoản + Ê-kíp)
+                    <span className="text-[10px] text-slate-500 font-bold block uppercase font-sans tabular-nums">
+                      Chi phí & Thù lao ({expenseItems.length} khoản)
                     </span>
-                    <strong className="text-sm font-bold text-rose-400 font-mono">
+                    <strong className="text-sm font-bold text-rose-600 font-sans tabular-nums">
                       {combinedTotalCost.toLocaleString('vi-VN')} đ
                     </strong>
                   </div>
-                  <div className={`p-2.5 rounded-xl border text-center relative ${
-                    netProfit >= 0
-                      ? 'bg-emerald-950/40 border-emerald-500/40 shadow-lg shadow-emerald-500/10'
-                      : 'bg-rose-950/40 border-rose-500/40 shadow-lg shadow-rose-500/10'
-                  }`}>
-                    <div className="hidden sm:block absolute -left-2.5 top-1/2 -translate-y-1/2 text-slate-500 font-bold text-base">
+                  <div
+                    className={`p-3 rounded-xl border text-center relative ${
+                      netProfit >= 0
+                        ? 'bg-emerald-50 border-emerald-200'
+                        : 'bg-rose-50 border-rose-200'
+                    }`}
+                  >
+                    <div className="hidden sm:block absolute -left-2.5 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-base">
                       =
                     </div>
-                    <span className="text-[10px] text-slate-400 font-medium block">Lợi Nhuận Ròng (Net Profit)</span>
-                    <strong className={`text-sm sm:text-base font-extrabold font-mono ${
-                      netProfit >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                    }`}>
+                    <span className="text-[10px] text-slate-600 font-bold block uppercase">Lợi Nhuận Ròng (Net Profit)</span>
+                    <strong
+                      className={`text-sm sm:text-base font-extrabold font-sans tabular-nums ${
+                        netProfit >= 0 ? 'text-emerald-700' : 'text-rose-700'
+                      }`}
+                    >
                       {netProfit.toLocaleString('vi-VN')} đ
                     </strong>
                   </div>
@@ -2193,17 +2377,17 @@ export const BookingDetailModal: React.FC<Props> = ({
               </div>
 
               {/* Form Thêm Khoản Chi Mới */}
-              <div className="p-4 rounded-2xl bg-slate-950/60 border border-slate-800 space-y-3">
+              <div className="p-4 rounded-2xl bg-slate-50/80 border border-slate-200/80 space-y-3">
                 <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
-                    <Plus className="w-3.5 h-3.5 text-emerald-400" />
+                  <h4 className="text-xs font-extrabold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
+                    <Plus className="w-3.5 h-3.5 text-emerald-600" />
                     <span>Thêm Khoản Chi Phí Cho Show</span>
                   </h4>
                   <span className="text-[10px] text-slate-500">Mẫu chọn nhanh bên dưới</span>
                 </div>
 
                 <div className="flex flex-wrap gap-1.5">
-                  {EXPENSE_PRESETS.map((preset) => (
+                  {EXPENSE_PRESETS.map(preset => (
                     <button
                       key={preset.name}
                       type="button"
@@ -2211,10 +2395,10 @@ export const BookingDetailModal: React.FC<Props> = ({
                         setNewExpenseName(preset.name);
                         setNewExpenseAmount(preset.amount.toString());
                       }}
-                      className={`text-[11px] px-2.5 py-1 rounded-lg border transition-all ${
+                      className={`text-[11px] px-2.5 py-1 rounded-lg border transition-all font-sans tabular-nums cursor-pointer ${
                         newExpenseName === preset.name
-                          ? 'bg-emerald-500/20 border-emerald-500 text-emerald-300 font-bold'
-                          : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white hover:border-slate-700'
+                          ? 'bg-emerald-50 border-emerald-400 text-emerald-700 font-bold'
+                          : 'bg-white border-slate-200 text-slate-600 hover:text-slate-900 hover:border-slate-300 font-medium'
                       }`}
                     >
                       + {preset.name} ({preset.amount.toLocaleString('vi-VN')} đ)
@@ -2226,10 +2410,10 @@ export const BookingDetailModal: React.FC<Props> = ({
                   <input
                     type="text"
                     value={newExpenseName}
-                    onChange={(e) => setNewExpenseName(e.target.value)}
+                    onChange={e => setNewExpenseName(e.target.value)}
                     placeholder="Tên khoản chi (VD: Makeup artist, Thuê Studio...)"
-                    className="flex-1 px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
-                    onKeyDown={(e) => {
+                    className={`${INPUT_LIGHT_CLASS} flex-1`}
+                    onKeyDown={e => {
                       if (e.key === 'Enter') {
                         e.preventDefault();
                         handleAddExpense();
@@ -2242,17 +2426,17 @@ export const BookingDetailModal: React.FC<Props> = ({
                       inputMode="numeric"
                       step="any"
                       value={newExpenseAmount ? formatCurrencyVND(newExpenseAmount) : ''}
-                      onChange={(e) => setNewExpenseAmount(parseCurrencyVND(e.target.value).toString())}
+                      onChange={e => setNewExpenseAmount(parseCurrencyVND(e.target.value).toString())}
                       placeholder="Số tiền (VNĐ)"
-                      className="w-full px-3 py-2 pr-9 rounded-xl bg-slate-900 border border-slate-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 font-mono"
-                      onKeyDown={(e) => {
+                      className={`${INPUT_LIGHT_CLASS} pr-9 font-sans tabular-nums font-semibold`}
+                      onKeyDown={e => {
                         if (e.key === 'Enter') {
                           e.preventDefault();
                           handleAddExpense();
                         }
                       }}
                     />
-                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-500 font-mono">
+                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-500 font-sans font-semibold">
                       đ
                     </span>
                   </div>
@@ -2260,7 +2444,7 @@ export const BookingDetailModal: React.FC<Props> = ({
                     type="button"
                     onClick={() => handleAddExpense()}
                     disabled={!newExpenseName.trim() || !newExpenseAmount}
-                    className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 disabled:hover:bg-emerald-500 text-slate-950 text-xs font-bold transition-all flex items-center justify-center gap-1.5 shadow-md shadow-emerald-500/20"
+                    className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 disabled:hover:bg-emerald-600 text-white text-xs font-bold transition-all flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>Thêm Khoản Chi</span>
@@ -2270,19 +2454,19 @@ export const BookingDetailModal: React.FC<Props> = ({
 
               {/* Danh Sách Các Khoản Chi Đã Thêm */}
               <div className="space-y-2">
-                <div className="flex items-center justify-between text-xs text-slate-400 px-1">
-                  <span className="font-semibold text-slate-300">
+                <div className="flex items-center justify-between text-xs text-slate-600 px-1 font-sans tabular-nums">
+                  <span className="font-bold text-slate-800">
                     Chi tiết các khoản chi phát sinh ({expenseItems.length})
                   </span>
-                  <span className="font-mono text-rose-400">
+                  <span className="text-rose-600 font-semibold">
                     Chi phí lẻ: <strong>{totalExpenses.toLocaleString('vi-VN')} đ</strong>
                   </span>
                 </div>
 
                 {expenseItems.length === 0 ? (
-                  <div className="p-8 text-center rounded-2xl bg-slate-950/40 border border-dashed border-slate-800/80 space-y-2">
-                    <Receipt className="w-8 h-8 text-slate-600 mx-auto" />
-                    <p className="text-xs text-slate-400">
+                  <div className="p-8 text-center rounded-2xl bg-slate-50/80 border border-dashed border-slate-300 space-y-2">
+                    <Receipt className="w-8 h-8 text-slate-400 mx-auto" />
+                    <p className="text-xs text-slate-500">
                       Chưa có khoản chi phí phát sinh nào cho show này.
                     </p>
                   </div>
@@ -2291,25 +2475,25 @@ export const BookingDetailModal: React.FC<Props> = ({
                     {expenseItems.map((item, idx) => (
                       <div
                         key={idx}
-                        className="flex items-center justify-between p-2.5 rounded-xl bg-slate-950/70 border border-slate-800/80 hover:border-slate-700 transition-colors group"
+                        className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50/80 border border-slate-200/80 hover:border-slate-300 transition-colors"
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <span className="w-5 h-5 rounded-md bg-slate-900 border border-slate-800 text-[10px] text-slate-400 flex items-center justify-center font-mono flex-shrink-0">
+                          <span className="w-5 h-5 rounded-md bg-white border border-slate-200 text-[10px] text-slate-600 flex items-center justify-center font-sans tabular-nums font-bold flex-shrink-0">
                             {idx + 1}
                           </span>
-                          <span className="text-xs font-medium text-slate-200 truncate">
+                          <span className="text-xs font-semibold text-slate-800 truncate">
                             {item.name}
                           </span>
                         </div>
 
                         <div className="flex items-center gap-3">
-                          <span className="text-xs font-bold text-rose-400 font-mono">
+                          <span className="text-xs font-bold text-rose-600 font-sans tabular-nums">
                             -{Number(item.amount).toLocaleString('vi-VN')} đ
                           </span>
                           <button
                             type="button"
                             onClick={() => handleRemoveExpense(idx)}
-                            className="p-1 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-950/50 transition-colors"
+                            className="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
                             title="Xóa khoản chi này"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -2322,576 +2506,30 @@ export const BookingDetailModal: React.FC<Props> = ({
               </div>
             </div>
           )}
-
-          {/* ==================================================================== */}
-          {/* TAB 4: CHỌN ẢNH RETOUCH & BÀN GIAO FILE                              */}
-          {/* ==================================================================== */}
-          {activeTab === 'delivery' && (
-            <div className="space-y-4 animate-fadeIn">
-              <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-br from-slate-950 via-purple-950/20 to-slate-950 border border-purple-500/30 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-purple-900/40 pb-3">
-                  <div className="flex items-center gap-2">
-                    <FolderOpen className="w-4 h-4 text-purple-400" />
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-white">
-                      Cổng Chọn Ảnh Retouch (Client Proofing Portal)
-                    </h4>
-                  </div>
-                  {proofingSession.is_locked ? (
-                    <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 flex items-center gap-1.5 shadow-sm">
-                      <Lock className="w-3 h-3 text-emerald-400" />
-                      <span>Khách đã khóa chốt ({proofingSession.items?.length || 0} ảnh)</span>
-                    </span>
-                  ) : (
-                    <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 flex items-center gap-1.5">
-                      <Unlock className="w-3 h-3 text-amber-400" />
-                      <span>Đang mở chọn ảnh</span>
-                    </span>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-                  <div className="sm:col-span-8 space-y-1.5">
-                    <label className="text-[11px] font-bold text-slate-300 flex items-center justify-between">
-                      <span className="flex items-center gap-1.5">
-                        <FolderOpen className="w-3.5 h-3.5 text-purple-400" />
-                        <span>Link Kho Ảnh Gốc Cho Khách Xem Trước (Drive Preview Link):</span>
-                      </span>
-                      {proofingSession.drive_preview_link && (
-                        <a
-                          href={proofingSession.drive_preview_link}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-purple-400 hover:text-purple-300 font-bold inline-flex items-center gap-1 text-[10px] transition-colors"
-                        >
-                          <ExternalLink className="w-3 h-3" />
-                          <span>Mở thử link</span>
-                        </a>
-                      )}
-                    </label>
-                    <input
-                      type="url"
-                      value={proofingSession.drive_preview_link || ''}
-                      onChange={e => {
-                        const val = e.target.value;
-                        setProofingSession(prev => ({
-                          ...prev,
-                          drive_preview_link: val,
-                        }));
-                      }}
-                      placeholder="https://drive.google.com/drive/folders/... (Folder ảnh gốc để khách xem & chọn)"
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-800 text-xs font-mono text-purple-300 placeholder-slate-600 outline-none focus:border-purple-400"
-                    />
-                  </div>
-
-                  <div className="sm:col-span-4 space-y-1.5">
-                    <label className="text-[11px] font-bold text-slate-300 flex items-center gap-1.5">
-                      <ImageIcon className="w-3.5 h-3.5 text-amber-400" />
-                      <span>Số ảnh retouch của gói:</span>
-                    </label>
-                    <input
-                      type="number"
-                      min="1"
-                      value={proofingSession.max_selections || 20}
-                      onChange={e => {
-                        const val = Number(e.target.value) || 20;
-                        setProofingSession(prev => ({
-                          ...prev,
-                          max_selections: val,
-                        }));
-                      }}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-800 text-xs font-mono text-amber-400 outline-none focus:border-amber-400 font-bold"
-                    />
-                  </div>
-                </div>
-
-                {/* VISUAL PROOFING GALLERY MANAGER */}
-                <div className="p-4 rounded-xl bg-slate-900/80 border border-purple-500/20 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <ImageIcon className="w-4 h-4 text-purple-400" />
-                      <span className="text-xs font-bold text-white">
-                        Kho Ảnh Preview Cho Khách Chọn
-                      </span>
-                      {galleryPreviewItems.length > 0 ? (
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/40">
-                          {galleryPreviewItems.length} ảnh trong Gallery
-                        </span>
-                      ) : (
-                        <span className="text-[10px] text-slate-400 font-normal">
-                          (Chưa có ảnh preview)
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2">
-                      <label className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm ${
-                        isUploadingPreviews
-                          ? 'bg-purple-950/50 text-purple-400 border border-purple-500/30 opacity-70 cursor-not-allowed'
-                          : 'bg-purple-600 hover:bg-purple-500 text-white shadow-purple-600/30 hover:scale-[1.02]'
-                      }`}>
-                        <Upload className="w-3.5 h-3.5" />
-                        <span>{isUploadingPreviews ? 'Đang nén ảnh...' : '+ Tải Ảnh Preview Lên Gallery'}</span>
-                        <input
-                          type="file"
-                          multiple
-                          accept="image/*"
-                          disabled={isUploadingPreviews}
-                          onChange={handleUploadPreviewFiles}
-                          className="hidden"
-                        />
-                      </label>
-
-                      <button
-                        type="button"
-                        onClick={handleLoadDemoGallery}
-                        className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 hover:text-amber-200 border border-slate-700 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer"
-                        title="Nạp 12 ảnh chân dung mẫu đẹp vào Visual Gallery"
-                      >
-                        <span>Nạp 12 Ảnh Mẫu Demo</span>
-                      </button>
-
-                      {galleryPreviewItems.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={handleClearAllGallery}
-                          className="p-1.5 rounded-xl bg-slate-800/80 hover:bg-rose-950 text-slate-400 hover:text-rose-400 border border-slate-700/80 text-xs transition-colors cursor-pointer"
-                          title="Xóa toàn bộ ảnh preview trong Gallery"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  {isUploadingPreviews && uploadProgress && (
-                    <div className="p-3 rounded-xl bg-purple-950/40 border border-purple-500/30 space-y-2 animate-fadeIn">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-semibold text-purple-300 flex items-center gap-1.5">
-                          <Loader2 className="w-3.5 h-3.5 animate-spin text-purple-400" />
-                          <span>Đang tự động nén tối ưu hiển thị...</span>
-                        </span>
-                        <span className="font-mono text-purple-200 font-bold">
-                          {uploadProgress.current} / {uploadProgress.total} ảnh ({Math.round((uploadProgress.current / uploadProgress.total) * 100)}%)
-                        </span>
-                      </div>
-                      <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
-                        <div
-                          className="h-full bg-gradient-to-r from-purple-500 to-amber-400 transition-all duration-200 rounded-full"
-                          style={{ width: `${Math.round((uploadProgress.current / uploadProgress.total) * 100)}%` }}
-                        />
-                      </div>
-                    </div>
-                  )}
-
-                  {galleryPreviewItems.length > 0 && (
-                    <div className="space-y-2 pt-1">
-                      <div className="flex items-center justify-between text-[11px] text-slate-400">
-                        <span>Ảnh xem trước trong kho ({galleryPreviewItems.length} tấm):</span>
-                        <span className="text-[10px] text-purple-300">
-                          Khách mở link Portal sẽ thấy lưới ảnh này để chọn ảnh
-                        </span>
-                      </div>
-
-                      <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-2 max-h-48 overflow-y-auto pr-1">
-                        {galleryPreviewItems.map(item => {
-                          const isSelectedByClient = item.is_selected === true;
-                          return (
-                            <div
-                              key={item.id}
-                              className={`group relative rounded-xl overflow-hidden border transition-all ${
-                                isSelectedByClient
-                                  ? 'border-rose-500 shadow-md shadow-rose-500/20 ring-1 ring-rose-500'
-                                  : 'border-slate-800 hover:border-slate-700 bg-slate-900'
-                              }`}
-                            >
-                              <div className="aspect-square bg-slate-950 overflow-hidden relative">
-                                <img
-                                  src={item.preview_url || item.thumbnail_url}
-                                  alt={item.filename}
-                                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                                  loading="lazy"
-                                />
-
-                                {isSelectedByClient && (
-                                  <div className="absolute top-1 left-1 px-1.5 py-0.5 rounded-full bg-rose-600/90 backdrop-blur-xs text-white text-[9px] font-bold flex items-center gap-1 shadow-sm">
-                                    <Heart className="w-2.5 h-2.5 fill-current" />
-                                    <span>Đã chọn</span>
-                                  </div>
-                                )}
-
-                                <button
-                                  type="button"
-                                  onClick={() => handleRemoveGalleryItem(item.filename)}
-                                  className="absolute top-1 right-1 p-1 rounded-full bg-black/60 hover:bg-rose-600 text-white opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
-                                  title={`Xóa ảnh ${item.filename}`}
-                                >
-                                  <Trash2 className="w-2.5 h-2.5" />
-                                </button>
-                              </div>
-
-                              <div className="p-1.5 bg-slate-900/95 truncate">
-                                <p className="text-[10px] font-mono text-slate-300 truncate" title={item.filename}>
-                                  {item.filename}
-                                </p>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                {clientSelectedItems.length > 0 ? (
-                  <div className="space-y-3 pt-2 border-t border-slate-800/80">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-white flex items-center gap-1.5">
-                        <FileCheck2 className="w-4 h-4 text-emerald-400" />
-                        <span>
-                          Danh sách ảnh khách đã chọn ({clientSelectedItems.length} / {proofingSession.max_selections || 20} ảnh):
-                        </span>
-                      </span>
-
-                      <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={handleCopyLightroomQuery}
-                          className="px-3 py-1.5 rounded-xl bg-purple-500/20 hover:bg-purple-500/30 text-purple-300 border border-purple-500/40 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm hover:scale-[1.02]"
-                          title="Sao chép tên file cách nhau bởi dấu cách để dán trực tiếp vào Text Search của Lightroom Mobile / CC"
-                        >
-                          {copiedLightroomQuery ? (
-                            <>
-                              <Check className="w-3.5 h-3.5 text-emerald-400" />
-                              <span className="text-emerald-400">Đã chép mã file!</span>
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="w-3.5 h-3.5 text-purple-400" />
-                              <span>Copy mã cho Lightroom</span>
-                            </>
-                          )}
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={handleDownloadRawBatchScript}
-                          className="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm hover:scale-[1.02]"
-                          title="Tự động tạo file .bat để lọc và copy file RAW .CR3 sang folder Selected_RAW_HauKy chỉ bằng 1 cú click đúp"
-                        >
-                          <Zap className="w-3.5 h-3.5 text-amber-400" />
-                          <span>⚡ Tải Script Lọc RAW (.bat)</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={handleSendRetoucherZalo}
-                          className="px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/40 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm"
-                          title="Copy cú pháp thông báo để gửi Retoucher"
-                        >
-                          <Send className="w-3.5 h-3.5 text-sky-400" />
-                          <span>Gửi Zalo Retoucher</span>
-                        </button>
-
-                        {proofingSession.is_locked && (
-                          <button
-                            type="button"
-                            onClick={handleUnlockProofing}
-                            className="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer"
-                            title="Mở khóa để khách có thể chọn lại"
-                          >
-                            <Unlock className="w-3.5 h-3.5" />
-                            <span>Mở khóa chọn lại</span>
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Tiến độ Retouching */}
-                    <div className="flex items-center justify-between text-[11px] text-slate-400 px-1">
-                      <span>Tiến độ hậu kỳ của Studio:</span>
-                      <span className="font-mono text-emerald-400 font-bold">
-                        Đã sửa xong: {clientSelectedItems.filter(it => retouchedMap[it.filename]).length} / {clientSelectedItems.length} ảnh
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5 max-h-56 overflow-y-auto pr-1">
-                      {clientSelectedItems.map((item, idx) => {
-                        const isDone = Boolean(retouchedMap[item.filename]);
-                        return (
-                          <div
-                            key={item.id || idx}
-                            className={`p-2.5 rounded-xl border text-xs flex items-start gap-2.5 transition-all ${
-                              isDone
-                                ? 'bg-emerald-950/20 border-emerald-500/40 shadow-sm'
-                                : 'bg-slate-900/90 border-slate-800'
-                            }`}
-                          >
-                            {item.preview_url ? (
-                              <img
-                                src={item.preview_url}
-                                alt={item.filename}
-                                className={`w-12 h-12 rounded-lg object-cover bg-slate-950 flex-shrink-0 border transition-all ${
-                                  isDone ? 'border-emerald-500 ring-1 ring-emerald-500' : 'border-slate-700'
-                                }`}
-                              />
-                            ) : (
-                              <span className="w-7 h-7 rounded-full bg-purple-500/20 text-purple-300 text-[10px] font-bold flex items-center justify-center font-mono flex-shrink-0">
-                                {idx + 1}
-                              </span>
-                            )}
-                            <div className="flex-1 min-w-0">
-                              <div className="flex items-center justify-between gap-1">
-                                <strong className="font-mono text-white text-xs truncate">{item.filename}</strong>
-                                <button
-                                  type="button"
-                                  onClick={() => handleToggleRetouched(item.filename)}
-                                  className={`p-0.5 rounded transition-colors cursor-pointer ${
-                                    isDone ? 'text-emerald-400 hover:text-emerald-300' : 'text-slate-500 hover:text-slate-400'
-                                  }`}
-                                  title={isDone ? 'Đánh dấu chưa sửa' : 'Đánh dấu đã sửa xong'}
-                                >
-                                  {isDone ? (
-                                    <CheckSquare className="w-4 h-4 fill-emerald-500/20" />
-                                  ) : (
-                                    <Square className="w-4 h-4" />
-                                  )}
-                                </button>
-                              </div>
-                              {item.notes ? (
-                                <p className="text-[11px] text-amber-300 mt-1 line-clamp-2 italic bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-500/20">
-                                  "{item.notes}"
-                                </p>
-                              ) : (
-                                <p className="text-[10px] text-slate-500 mt-1">Retouch chuẩn tone gói</p>
-                              )}
-                              <div className="mt-1 flex items-center gap-1.5">
-                                <span
-                                  className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full ${
-                                    isDone
-                                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                                      : 'bg-slate-800 text-slate-400'
-                                  }`}
-                                >
-                                  {isDone ? '✓ Đã xong' : '⏳ Chờ hậu kỳ'}
-                                </span>
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ) : (
-                  <div className="p-4 rounded-xl bg-slate-900/50 border border-dashed border-slate-800 text-center space-y-1">
-                    <p className="text-xs text-slate-400">
-                      {galleryPreviewItems.length > 0
-                        ? `Đã nạp ${galleryPreviewItems.length} ảnh preview lên Gallery. Khách đang xem và chọn ảnh.`
-                        : 'Khách hàng chưa chọn mã ảnh nào.'}
-                    </p>
-                  </div>
-                )}
-              </div>
-
-              {/* KHỐI BÀN GIAO FILE HOÀN TẤT */}
-              <div className="p-4 sm:p-5 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
-                  <div className="flex items-center gap-2">
-                    <Gift className="w-4 h-4 text-rose-400" />
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-white">
-                      Bàn Giao File Ảnh Hoàn Tất & Link Tải Trực Tuyến
-                    </h4>
-                  </div>
-                  {deliveryLink ? (
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 flex items-center gap-1">
-                      <CheckCircle2 className="w-3 h-3" />
-                      <span>Đã có link tải</span>
-                    </span>
-                  ) : (
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40">
-                      Chưa có link tải
-                    </span>
-                  )}
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-[11px] font-bold text-slate-300 flex items-center justify-between">
-                    <span className="flex items-center gap-1.5">
-                      <LinkIcon className="w-3.5 h-3.5 text-amber-400" />
-                      <span>Link Tải Ảnh (Google Drive / Pixieset / Dropbox):</span>
-                    </span>
-                    {deliveryLink && (
-                      <a
-                        href={deliveryLink}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-amber-400 hover:text-amber-300 font-bold inline-flex items-center gap-1 transition-colors"
-                      >
-                        <ExternalLink className="w-3 h-3" />
-                        <span>Mở thử link</span>
-                      </a>
-                    )}
-                  </label>
-                  <div className="relative">
-                    <input
-                      type="url"
-                      value={deliveryLink}
-                      onChange={e => setDeliveryLink(e.target.value)}
-                      placeholder="https://drive.google.com/drive/folders/... hoặc https://pixieset.com/..."
-                      className="w-full pl-3.5 pr-24 py-2.5 rounded-xl bg-slate-900 border border-slate-800 text-xs font-mono text-amber-300 placeholder-slate-600 outline-none focus:border-amber-400"
-                    />
-                    {deliveryLink && (
-                      <div className="absolute right-2 top-1/2 -translate-y-1/2">
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
-                          {deliveryLink.includes('drive.google.com')
-                            ? 'Drive'
-                            : deliveryLink.includes('pixieset.com')
-                            ? 'Pixieset'
-                            : deliveryLink.includes('dropbox.com')
-                            ? 'Dropbox'
-                            : 'Cloud'}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-[11px] font-bold text-slate-300 flex items-center gap-1.5">
-                    <Info className="w-3.5 h-3.5 text-purple-400" />
-                    <span>Ghi Chú Bàn Giao & Mật Khẩu (Nếu có):</span>
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={deliveryNotes}
-                    onChange={e => setDeliveryNotes(e.target.value)}
-                    placeholder="VD: Mật khẩu giải nén: 1234. Bộ ảnh được lưu trữ an toàn trong 1 năm..."
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-800 text-xs text-slate-200 placeholder-slate-600 outline-none focus:border-purple-400 resize-none"
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                  <div className="space-y-1.5">
-                    <label className="text-[11px] font-bold text-slate-300 flex items-center gap-1.5">
-                      <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                      <span>Ngày Bàn Giao:</span>
-                    </label>
-                    <input
-                      type="date"
-                      value={deliveryDate}
-                      onChange={e => setDeliveryDate(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-xs font-semibold text-slate-200 outline-none focus:border-amber-400 cursor-pointer"
-                    />
-                  </div>
-
-                  <div className="flex items-center pt-5">
-                    <label className="flex items-center gap-2 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={markAsDelivered}
-                        onChange={e => setMarkAsDelivered(e.target.checked)}
-                        className="w-4 h-4 rounded border-slate-700 bg-slate-900 text-emerald-500 focus:ring-emerald-400 cursor-pointer"
-                      />
-                      <span className="text-xs text-slate-200 font-semibold">
-                        Cập nhật trạng thái sang <strong className="text-emerald-400">Đã trả file</strong> khi lưu
-                      </span>
-                    </label>
-                  </div>
-                </div>
-              </div>
-
-              {/* Quick Share Portal & Zalo */}
-              <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-amber-500/10 via-amber-500/5 to-transparent border border-amber-500/30 space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
-                    <Share2 className="w-4 h-4 text-amber-400" />
-                    <span>Gửi Cổng Khách Hàng (Client Portal)</span>
-                  </span>
-                  <span className="text-[10px] text-slate-400 font-mono">
-                    Mã Show: #{formatShowCode(booking)}
-                  </span>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const portalUrl = `${window.location.origin}/quote/${booking.quoteToken}`;
-                      navigator.clipboard.writeText(portalUrl);
-                      setCopiedPortalLink(true);
-                      setTimeout(() => setCopiedPortalLink(false), 2500);
-                    }}
-                    className="flex-1 sm:flex-none px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 border border-slate-700 transition-colors"
-                  >
-                    {copiedPortalLink ? (
-                      <>
-                        <Check className="w-3.5 h-3.5 text-emerald-400" />
-                        <span className="text-emerald-400">Đã chép link Portal!</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-3.5 h-3.5 text-slate-400" />
-                        <span>Sao Chép Link Portal</span>
-                      </>
-                    )}
-                  </button>
-
-                  <a
-                    href={`/quote/${booking.quoteToken}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 text-xs font-bold inline-flex items-center justify-center gap-1.5 border border-slate-800 transition-colors"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5 text-amber-400" />
-                    <span>Xem Thử Portal</span>
-                  </a>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const portalUrl = `${window.location.origin}/quote/${booking.quoteToken}`;
-                      const msg = generatePhotoDeliveryMessage({
-                        clientName: booking.clientName,
-                        sessionType: booking.category || booking.sessionType,
-                        portalUrl: portalUrl,
-                        deliveryNotes: deliveryNotes,
-                        remainingAmount: remainingDebt,
-                        studioName: currentStudio?.name || 'MIRMIA STUDIO & ACADEMY',
-                      });
-                      openZaloChat(booking.clientPhone, msg);
-                    }}
-                    className="flex-1 sm:flex-none px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-md shadow-blue-600/30 transition-all hover:scale-[1.01]"
-                  >
-                    <Send className="w-3.5 h-3.5" />
-                    <span>Gửi Zalo Bàn Giao 1-Chạm</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
         </div>
 
         {/* Modal Sticky Footer */}
-        <div className="p-4 sm:p-5 border-t border-white/10 bg-[#0a0a0a] backdrop-blur-md flex flex-col sm:flex-row items-center justify-between gap-3 flex-shrink-0">
+        <div className="p-4 sm:p-5 border-t border-slate-200 bg-white/95 backdrop-blur-md sticky bottom-0 z-20 flex flex-col sm:flex-row items-center justify-between gap-3 flex-shrink-0">
           <div>
             {remainingDebt > 0 && onOpenDebtReminder && (
               <button
                 type="button"
                 onClick={() => {
                   onClose();
-                  onOpenDebtReminder(booking);
+                  onOpenDebtReminder(previewBooking);
                 }}
-                className="text-xs text-orange-500 hover:text-orange-400 font-bold underline transition-colors flex items-center gap-1 cursor-pointer"
+                className="text-xs text-orange-600 hover:text-orange-700 font-bold underline transition-colors flex items-center gap-1 font-sans tabular-nums cursor-pointer"
               >
                 <span>Mở Trợ Lý Nhắc Nợ ({remainingDebt.toLocaleString('vi-VN')} đ)</span>
               </button>
             )}
           </div>
 
-          <div className="flex items-center gap-2 w-full sm:w-auto">
+          <div className="flex items-center gap-2.5 w-full sm:w-auto">
             <button
               type="button"
               onClick={onClose}
-              className="flex-1 sm:flex-none px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold transition-colors cursor-pointer"
+              className="flex-1 sm:flex-none px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-xs font-bold transition-colors cursor-pointer"
             >
               Đóng
             </button>
@@ -2900,10 +2538,10 @@ export const BookingDetailModal: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={handleSaveAssignedGears}
-                className="flex-1 sm:flex-none px-5 py-2.5 rounded-xl bg-rose-950/80 border border-rose-500/70 text-rose-200 text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-rose-900 transition-all shadow-md cursor-pointer"
+                className="flex-1 sm:flex-none px-5 py-2.5 rounded-xl bg-rose-50 border border-rose-300 text-rose-700 text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-rose-100 transition-all shadow-xs cursor-pointer"
                 title="Bị chặn do xung đột thiết bị - Cần tích chọn Xác nhận ghi đè"
               >
-                <ShieldAlert className="w-4 h-4 text-rose-400 animate-pulse" />
+                <ShieldAlert className="w-4 h-4 text-rose-600 animate-pulse" />
                 <span>Chặn Lưu Xung Đột (Cần Xác Nhận)</span>
               </button>
             ) : activeConflicts.length > 0 && isOverrideConfirmed ? (
@@ -2911,7 +2549,7 @@ export const BookingDetailModal: React.FC<Props> = ({
                 type="button"
                 disabled={isSaving}
                 onClick={handleSaveAssignedGears}
-                className="flex-1 sm:flex-none px-5 py-2.5 rounded-xl bg-gradient-to-r from-rose-500 to-amber-500 hover:from-rose-400 hover:to-amber-400 text-slate-950 text-xs font-black flex items-center justify-center gap-1.5 shadow-lg shadow-rose-500/20 transition-all hover:scale-[1.02] disabled:opacity-50 cursor-pointer"
+                className="flex-1 sm:flex-none px-5 py-2.5 rounded-xl bg-gradient-to-r from-rose-500 to-orange-500 hover:from-rose-600 hover:to-orange-600 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-lg shadow-rose-500/25 transition-all hover:scale-[1.02] disabled:opacity-50 cursor-pointer"
               >
                 {isSaving ? (
                   <>
@@ -2921,7 +2559,7 @@ export const BookingDetailModal: React.FC<Props> = ({
                 ) : (
                   <>
                     <Save className="w-4 h-4" />
-                    <span>Xác Nhận Ghi Đè & Lưu Phân Bổ</span>
+                    <span>Xác Nhận Ghi Đè & Lưu Lịch</span>
                   </>
                 )}
               </button>
@@ -2930,7 +2568,7 @@ export const BookingDetailModal: React.FC<Props> = ({
                 type="button"
                 disabled={isSaving}
                 onClick={handleSaveAssignedGears}
-                className="flex-1 sm:flex-none px-5 py-2.5 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 text-white border-none hover:from-orange-600 hover:to-amber-600 text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-lg shadow-orange-500/25 transition-all hover:scale-[1.02] disabled:opacity-50 cursor-pointer"
+                className="flex-1 sm:flex-none px-5 py-2.5 rounded-xl bg-gradient-to-r from-orange-500 to-purple-600 hover:from-orange-600 hover:to-purple-700 text-white border-none text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-lg shadow-orange-500/25 transition-all hover:scale-[1.02] disabled:opacity-50 cursor-pointer"
               >
                 {isSaving ? (
                   <>
@@ -2940,7 +2578,7 @@ export const BookingDetailModal: React.FC<Props> = ({
                 ) : (
                   <>
                     <Save className="w-4 h-4" />
-                    <span>Lưu Phân Bổ & Chi Phí</span>
+                    <span>Lưu Thay Đổi</span>
                   </>
                 )}
               </button>
